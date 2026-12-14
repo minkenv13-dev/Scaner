@@ -3,25 +3,26 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PESA — Katalog i Inwentaryzacja</title>
+  <title>PESA — Katalog, Inwentaryzacja i Zespół (v4.0)</title>
   <script src="https://unpkg.com/@zxing/library@0.21.2/umd/index.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { margin: 0; padding: 10px; background: #0f1318; color: #f3f4f6; }
-    .box { max-width: 760px; margin: 0 auto; background: #181e26; border-radius: 12px; padding: 14px; border: 1px solid #26303d; }
-    h1 { margin: 0 0 10px; font-size: 18px; }
-    h2 { margin: 14px 0 8px; font-size: 15px; color: #e5e7eb; }
-    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
-    .tab-btn { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid #334155; background: #11161d; color: #9ca3af; font-weight: 700; cursor: pointer; }
+    .box { max-width: 820px; margin: 0 auto; background: #181e26; border-radius: 12px; padding: 14px; border: 1px solid #26303d; }
+    h1 { margin: 0 0 10px; font-size: 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
+    h2 { margin: 12px 0 8px; font-size: 15px; color: #e5e7eb; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+    .tab-btn { flex: 1; min-width: 120px; padding: 10px 8px; border-radius: 8px; border: 1px solid #334155; background: #11161d; color: #9ca3af; font-weight: 700; cursor: pointer; font-size: 13px; }
     .tab-btn.active { background: #2563eb; color: #fff; border-color: #3b82f6; }
     .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    @media (max-width: 560px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+    @media (max-width: 580px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
     label { display: block; font-size: 11px; color: #9ca3af; margin-bottom: 3px; }
-    input, select { width: 100%; padding: 9px 10px; border-radius: 8px; border: 2px solid #334155; background: #10151c; color: #fff; font-size: 14px; margin-bottom: 8px; }
+    input, select, textarea { width: 100%; padding: 9px 10px; border-radius: 8px; border: 2px solid #334155; background: #10151c; color: #fff; font-size: 14px; margin-bottom: 8px; }
     input.invalid { border-color: #ef4444 !important; background: #2b1215; }
-    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; align-items: center; }
     button { padding: 10px 12px; border-radius: 8px; border: 0; font-weight: 600; font-size: 13px; cursor: pointer; }
     button:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-primary { background: #2563eb; color: #fff; }
@@ -53,19 +54,25 @@
     .kpi { background: #10151c; border: 1px solid #26303d; border-radius: 8px; padding: 8px; text-align: center; }
     .kpi .v { font-size: 18px; font-weight: 700; color: #60a5fa; }
     .kpi .l { font-size: 11px; color: #9ca3af; }
-    .table-wrap { max-height: 250px; overflow: auto; border: 1px solid #26303d; border-radius: 8px; background: #10151c; }
+    .table-wrap { max-height: 270px; overflow: auto; border: 1px solid #26303d; border-radius: 8px; background: #10151c; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
     th, td { border-bottom: 1px solid #1f2937; padding: 6px; text-align: left; vertical-align: top; }
-    th { color: #9ca3af; position: sticky; top: 0; background: #151c26; }
+    th { color: #9ca3af; position: sticky; top: 0; background: #151c26; z-index: 1; }
     .badge-ok { color: #4ade80; font-weight: 600; }
     .badge-miss { color: #fbbf24; font-weight: 600; }
+    .sync-pill { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: #1f2937; color: #9ca3af; border: 1px solid #374151; }
+    .sync-pill.live { background: #064e3b; color: #6ee7b7; border-color: #10b981; }
+    .hint { font-size: 12px; color: #9ca3af; line-height: 1.45; margin: 4px 0 8px; }
   </style>
 </head>
 <body>
   <div class="box" id="appBox">
-    <h1>PESA — Katalog i Inwentaryzacja</h1>
+    <h1>
+      <span>PESA — Katalog i Inwentaryzacja</span>
+      <span class="sync-pill" id="syncBadge">Tryb lokalny</span>
+    </h1>
 
-    <div class="grid2">
+    <div class="grid3">
       <div>
         <label for="workshop">1. Wydział / Hala (OBOWIĄZKOWE)</label>
         <input id="workshop" type="text" placeholder="Np. Obreczarnia" />
@@ -74,14 +81,19 @@
         <label for="shelf">2. Regał / Półka (OBOWIĄZKOWE)</label>
         <input id="shelf" type="text" placeholder="Np. #R1P0" />
       </div>
+      <div>
+        <label for="operatorName">3. Operator / Admin</label>
+        <input id="operatorName" type="text" placeholder="Np. Mikalai / Admin 1" />
+      </div>
     </div>
 
     <div class="tabs">
-      <button class="tab-btn active" id="tabCatalogBtn">1. Katalog artykułów (OCR)</button>
-      <button class="tab-btn" id="tabInvBtn">2. Inwentaryzacja / Półki</button>
+      <button class="tab-btn active" id="tabCatalogBtn">1. Katalog (OCR)</button>
+      <button class="tab-btn" id="tabInvBtn">2. Inwentaryzacja</button>
+      <button class="tab-btn" id="tabTeamBtn">3. Zespół / Sync</button>
     </div>
 
-    <div class="row">
+    <div class="row" id="camControls">
       <button class="btn-primary" id="btnStart">Włącz kamerę</button>
       <button class="btn-sec" id="btnStop">Stop</button>
       <button class="btn-sec" id="btnTorch">Latarka</button>
@@ -210,21 +222,41 @@
       </div>
 
       <div class="card">
-        <h2>Raport online (podgląd na żywo)</h2>
+        <h2>Podgląd uporządkowany (Arkusz 1 — Regały od 0 w głąb + powtórzenia)</h2>
         <div class="row">
-          <button class="btn-success" id="btnExportInvCsv">Pobierz CSV inwentaryzacji</button>
-          <button class="btn-sec" id="btnUndo">Cofnij ostatni</button>
+          <button class="btn-success" id="btnExportXlsx">📊 Pobierz raport Excel (.xlsx — 2 arkusze)</button>
+          <button class="btn-sec" id="btnExportInvCsv">Pobierz CSV (logi)</button>
+          <button class="btn-sec" id="btnUndo">Cofnij mój ostatni</button>
           <button class="btn-danger" id="btnClearInv">Wyczyść skany</button>
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
+                <th>Regał / Półka</th>
+                <th>Kod kreskowy</th>
+                <th>Ilość skanów</th>
+                <th>Katalog (PESA / Nazwa / Wymiar)</th>
+                <th>Ostatni skan</th>
+              </tr>
+            </thead>
+            <tbody id="summaryTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Pełne logi operacji po czasie (Arkusz 2 — Wszystkie skany)</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
                 <th>#</th>
+                <th>Czas skanu</th>
+                <th>Operator</th>
                 <th>Półka</th>
                 <th>Kod kreskowy</th>
-                <th>Katalog (Nazwa / PESA / Wymiar)</th>
-                <th>Status</th>
+                <th>Katalog / Status</th>
               </tr>
             </thead>
             <tbody id="invTbody"></tbody>
@@ -232,14 +264,40 @@
         </div>
       </div>
     </div>
+
+    <!-- ВКЛАДКА 3: КОМАНДА / СИНХРОНИЗАЦИЯ -->
+    <div class="panel" id="panel-team">
+      <div class="card">
+        <h2>Wspólne skanowanie online (2+ pracowników jednocześnie)</h2>
+        <p class="hint">
+          Aby 2 osoby mogły jednocześnie skanować różne regały na swoich telefonach i widzieć wspólny raport na żywo, wpisz adres <b>Firebase Realtime Database</b> (darmowy plan Spark w Google Firebase) oraz wspólną nazwę pokoju/zmiany. Bez URL aplikacja działa lokalnie na jednym urządzeniu.
+        </p>
+        <div class="grid2">
+          <div>
+            <label for="fbDbUrl">Firebase Realtime Database URL</label>
+            <input id="fbDbUrl" type="text" placeholder="https://twoj-projekt-default-rtdb.europe-west1.firebasedatabase.app" />
+          </div>
+          <div>
+            <label for="fbRoom">Pokój / Zmiana (wspólny kod dla zespołu)</label>
+            <input id="fbRoom" type="text" placeholder="Np. obreczarnia_zmiana1" />
+          </div>
+        </div>
+        <div class="row">
+          <button class="btn-primary" id="btnConnectSync">Połącz pokój online</button>
+          <button class="btn-sec" id="btnPullNow">Odśwież teraz</button>
+          <button class="btn-danger" id="btnDisconnectSync">Rozłącz</button>
+        </div>
+        <div class="hint" id="teamStats">Aktywni operatorzy w pokoju: brak połączenia online.</div>
+      </div>
+    </div>
   </div>
 
   <canvas id="snapCanvas" style="display:none;"></canvas>
 
   <script>
-    const CAT_KEY = "pesa_catalog_v3";
-    const INV_KEY = "pesa_inventory_v3";
-    const META_KEY = "pesa_meta_v3";
+    const CAT_KEY = "pesa_catalog_v4";
+    const INV_KEY = "pesa_inventory_v4";
+    const META_KEY = "pesa_meta_v4";
 
     const NORM_HINTS = [
       { re: /\bDIN\s*9021\b/i, name: "Podkładka powiększana" },
@@ -254,12 +312,13 @@
       { re: /\bDIN\s*7981\b|\bDIN\s*7982\b|\bDIN\s*7504\b/i, name: "Wkręt" }
     ];
 
-    let catalog = JSON.parse(localStorage.getItem(CAT_KEY) || "[]");
-    let inventory = JSON.parse(localStorage.getItem(INV_KEY) || "[]");
-    const meta = JSON.parse(localStorage.getItem(META_KEY) || "{}");
+    let catalog = JSON.parse(localStorage.getItem(CAT_KEY) || localStorage.getItem("pesa_catalog_v3") || "[]");
+    let inventory = JSON.parse(localStorage.getItem(INV_KEY) || localStorage.getItem("pesa_inventory_v3") || "[]");
+    const meta = JSON.parse(localStorage.getItem(META_KEY) || localStorage.getItem("pesa_meta_v3") || "{}");
 
     const workshopEl = document.getElementById("workshop");
     const shelfEl = document.getElementById("shelf");
+    const operatorEl = document.getElementById("operatorName");
     const shelfBox = document.getElementById("shelfBox");
     const statusEl = document.getElementById("status");
     const camWrap = document.getElementById("camWrap");
@@ -269,9 +328,15 @@
     const btnOcr = document.getElementById("btnOcr");
     const canvasEl = document.getElementById("snapCanvas");
     const appBox = document.getElementById("appBox");
+    const fbDbUrlEl = document.getElementById("fbDbUrl");
+    const fbRoomEl = document.getElementById("fbRoom");
+    const syncBadge = document.getElementById("syncBadge");
 
     workshopEl.value = meta.workshop || "";
     shelfEl.value = meta.shelf || "";
+    operatorEl.value = meta.operator || "Admin 1";
+    fbDbUrlEl.value = meta.fbDbUrl || "";
+    fbRoomEl.value = meta.fbRoom || "";
 
     let activeTab = "catalog";
     let stream = null;
@@ -283,13 +348,42 @@
     let ocrBusy = false;
     let backCameras = [];
     let currentCamIdx = 0;
+    let syncTimer = null;
+    let syncActive = Boolean(meta.fbDbUrl && meta.fbRoom);
+
+    function formatTimestamp(ts = Date.now()) {
+      const d = new Date(ts);
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    }
+
+    function genId() {
+      return `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    }
+
+    // Нормализация старых записей без времени/id
+    inventory = inventory.map((r, i) => ({
+      id: r.id || `legacy_${i}_${r.shelf}_${r.code}`,
+      ts: r.ts || Date.now() - (inventory.length - i) * 1000,
+      timeStr: r.timeStr || formatTimestamp(r.ts || Date.now()),
+      operator: r.operator || operatorEl.value.trim() || "Admin 1",
+      shelf: r.shelf || "#0",
+      code: String(r.code || ""),
+      name: r.name || "",
+      pesa: r.pesa || "",
+      dim: r.dim || "",
+      matched: Boolean(r.matched)
+    }));
 
     function saveAll() {
       localStorage.setItem(CAT_KEY, JSON.stringify(catalog));
       localStorage.setItem(INV_KEY, JSON.stringify(inventory));
       localStorage.setItem(META_KEY, JSON.stringify({
         workshop: workshopEl.value.trim(),
-        shelf: shelfEl.value.trim()
+        shelf: shelfEl.value.trim(),
+        operator: operatorEl.value.trim(),
+        fbDbUrl: fbDbUrlEl.value.trim(),
+        fbRoom: fbRoomEl.value.trim()
       }));
     }
 
@@ -352,12 +446,88 @@
       setTimeout(() => appBox.classList.remove("flash"), 240);
     }
 
+    // Естественная (математическая) сортировка полок от 0 и далее с сохранением глубины:
+    // #R0P0 -> #R0P1 -> #R0P2 -> #R0P10 -> #R1P0 -> #R1P1 -> #R2P0 -> #R10P0
+    function parseShelfTokens(shelfStr) {
+      const s = String(shelfStr || "").replace(/^#+/, "").trim().toUpperCase();
+      return s.match(/(\d+|[^\d]+)/g) || [s];
+    }
+
+    function compareShelvesMath(a, b) {
+      const ta = parseShelfTokens(a);
+      const tb = parseShelfTokens(b);
+      const len = Math.max(ta.length, tb.length);
+      for (let i = 0; i < len; i++) {
+        if (ta[i] === undefined) return -1;
+        if (tb[i] === undefined) return 1;
+        const na = /^\d+$/.test(ta[i]) ? Number(ta[i]) : null;
+        const nb = /^\d+$/.test(tb[i]) ? Number(tb[i]) : null;
+        if (na !== null && nb !== null) {
+          if (na !== nb) return na - nb;
+        } else {
+          const cmp = ta[i].localeCompare(tb[i], "pl");
+          if (cmp !== 0) return cmp;
+        }
+      }
+      return 0;
+    }
+
+    // Группировка для Листа 1 (упорядоченные полки + подсчёт повторов 2 szt., 3 szt., 5 szt.)
+    function buildOrderedSummary() {
+      const sortedLogs = [...inventory].sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      const map = new Map();
+
+      for (const item of sortedLogs) {
+        const key = `${item.shelf}|||${item.code}`;
+        const foundCat = catalog.find(c => c.code === item.code || (item.pesa && c.pesa === item.pesa));
+        if (!map.has(key)) {
+          map.set(key, {
+            shelf: item.shelf,
+            code: item.code,
+            count: 0,
+            pesa: (foundCat && foundCat.pesa) || item.pesa || "",
+            name: (foundCat && foundCat.name) || item.name || "",
+            dim: (foundCat && foundCat.dim) || item.dim || "",
+            norm: (foundCat && foundCat.norm) || "",
+            bossard: (foundCat && foundCat.bossard) || "",
+            firstTime: item.timeStr,
+            lastTime: item.timeStr,
+            operators: new Set()
+          });
+        }
+        const entry = map.get(key);
+        entry.count += 1;
+        if (!entry.pesa && foundCat && foundCat.pesa) entry.pesa = foundCat.pesa;
+        if (!entry.name && foundCat && foundCat.name) entry.name = foundCat.name;
+        if (!entry.dim && foundCat && foundCat.dim) entry.dim = foundCat.dim;
+        entry.lastTime = item.timeStr;
+        if (item.operator) entry.operators.add(item.operator);
+      }
+
+      const rows = Array.from(map.values());
+      rows.sort((a, b) => {
+        const shelfCmp = compareShelvesMath(a.shelf, b.shelf);
+        if (shelfCmp !== 0) return shelfCmp;
+        if (a.code === "0" && b.code !== "0") return -1;
+        if (b.code === "0" && a.code !== "0") return 1;
+        return a.code.localeCompare(b.code, "pl", { numeric: true });
+      });
+
+      return rows.map(r => ({
+        ...r,
+        qtyLabel: r.code === "0" ? "Pusta (0)" : `${r.count} szt.`,
+        operatorsStr: Array.from(r.operators).join(", ")
+      }));
+    }
+
     function switchTab(tab) {
       activeTab = tab;
       document.getElementById("tabCatalogBtn").classList.toggle("active", tab === "catalog");
       document.getElementById("tabInvBtn").classList.toggle("active", tab === "inventory");
+      document.getElementById("tabTeamBtn").classList.toggle("active", tab === "team");
       document.getElementById("panel-catalog").classList.toggle("active", tab === "catalog");
       document.getElementById("panel-inventory").classList.toggle("active", tab === "inventory");
+      document.getElementById("panel-team").classList.toggle("active", tab === "team");
       shelfBox.style.opacity = tab === "inventory" ? "1" : "0.55";
       btnOcr.style.display = (tab === "catalog" && stream) ? "inline-block" : "none";
       renderAll();
@@ -447,7 +617,7 @@
       });
     }
 
-    function saveCatalogItem() {
+    async function saveCatalogItem() {
       if (!requireWorkshop()) return;
       const item = readCatalogForm();
       if (!item.code && !item.pesa && !item.name) {
@@ -464,9 +634,10 @@
       flashScreen();
       renderAll();
       setStatus(`Zapisano w katalogu: ${item.name || item.pesa || item.code}`);
+      if (syncActive) pushCatalogItemToCloud(item);
     }
 
-    function addInventoryScan(code) {
+    async function addInventoryScan(code) {
       const shelf = requireShelf();
       if (!shelf) return;
       const clean = String(code || "").trim();
@@ -477,19 +648,129 @@
       lastScanTime = now;
 
       const found = catalog.find(c => c.code === clean || c.pesa === clean);
-      inventory.push({
+      const record = {
+        id: genId(),
+        ts: now,
+        timeStr: formatTimestamp(now),
+        operator: operatorEl.value.trim() || "Admin 1",
         shelf,
         code: clean,
         name: found ? found.name : "",
         pesa: found ? found.pesa : "",
         dim: found ? found.dim : "",
         matched: Boolean(found)
-      });
+      };
+
+      inventory.push(record);
       saveAll();
       beep();
       flashScreen();
       renderAll();
-      setStatus(`Skan [${shelf}]: ${clean}${found ? " (" + (found.name || found.pesa) + ")" : ""}`);
+      setStatus(`Skan [${shelf}] ${record.timeStr.slice(11)}: ${clean}${found ? " (" + (found.name || found.pesa) + ")" : ""}`);
+      if (syncActive) pushScanToCloud(record);
+    }
+
+    // === Облачная синхронизация Firebase Realtime Database (REST API без SDK) ===
+    function getFirebaseBase() {
+      const url = fbDbUrlEl.value.trim().replace(/\/+$/, "");
+      const room = fbRoomEl.value.trim().replace(/[^a-zA-Z0-9_-]+/g, "_");
+      if (!url || !room) return null;
+      return `${url}/pesa_rooms/${room}`;
+    }
+
+    async function pushScanToCloud(record) {
+      const base = getFirebaseBase();
+      if (!base) return;
+      try {
+        await fetch(`${base}/scans/${encodeURIComponent(record.id)}.json`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(record)
+        });
+      } catch (_) {}
+    }
+
+    async function pushCatalogItemToCloud(item) {
+      const base = getFirebaseBase();
+      if (!base) return;
+      const key = (item.code || item.pesa || genId()).replace(/[^a-zA-Z0-9_-]+/g, "_");
+      try {
+        await fetch(`${base}/catalog/${encodeURIComponent(key)}.json`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(item)
+        });
+      } catch (_) {}
+    }
+
+    async function pullFromCloud(silent = true) {
+      const base = getFirebaseBase();
+      if (!base) return;
+      try {
+        const res = await fetch(`${base}.json`);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        syncBadge.classList.add("live");
+        syncBadge.textContent = `Online: ${fbRoomEl.value.trim()}`;
+
+        if (data && data.scans) {
+          const remoteScans = Object.values(data.scans);
+          const byId = new Map(inventory.map(r => [r.id, r]));
+          let changed = false;
+          for (const rs of remoteScans) {
+            if (rs && rs.id && !byId.has(rs.id)) {
+              byId.set(rs.id, rs);
+              changed = true;
+            }
+          }
+          if (changed) {
+            inventory = Array.from(byId.values()).sort((a, b) => (a.ts || 0) - (b.ts || 0));
+            saveAll();
+          }
+        }
+
+        if (data && data.catalog) {
+          const remoteCat = Object.values(data.catalog);
+          for (const rc of remoteCat) {
+            if (!rc) continue;
+            const idx = catalog.findIndex(c => (rc.code && c.code === rc.code) || (rc.pesa && c.pesa === rc.pesa));
+            if (idx === -1) catalog.push(rc);
+          }
+          saveAll();
+        }
+
+        const ops = new Set(inventory.map(r => r.operator).filter(Boolean));
+        document.getElementById("teamStats").textContent =
+          `Połączono online! Operatorzy w pokoju: ${ops.size ? Array.from(ops).join(", ") : (operatorEl.value.trim() || "brak")} | Razem skanów: ${inventory.length}`;
+        renderAll();
+        if (!silent) setStatus("Zsynchronizowano dane zespołu online.");
+      } catch (err) {
+        syncBadge.classList.remove("live");
+        syncBadge.textContent = "Błąd sync";
+        if (!silent) setStatus("Błąd połączenia z Firebase: " + err.message, true);
+      }
+    }
+
+    function startSyncLoop() {
+      if (syncTimer) clearInterval(syncTimer);
+      const base = getFirebaseBase();
+      if (!base) return;
+      syncActive = true;
+      saveAll();
+      // Отправляем локальные сканы, если они были сделаны до подключения
+      inventory.forEach(r => pushScanToCloud(r));
+      catalog.forEach(c => pushCatalogItemToCloud(c));
+      pullFromCloud(false);
+      syncTimer = setInterval(() => pullFromCloud(true), 3000);
+    }
+
+    function stopSyncLoop() {
+      syncActive = false;
+      if (syncTimer) clearInterval(syncTimer);
+      syncTimer = null;
+      syncBadge.classList.remove("live");
+      syncBadge.textContent = "Tryb lokalny";
+      document.getElementById("teamStats").textContent = "Rozłączono — tryb lokalny.";
     }
 
     async function scanWithOCR() {
@@ -577,7 +858,6 @@
       const constraints = deviceId
         ? { video: { deviceId: { exact: deviceId } }, audio: false }
         : { video: { facingMode: { ideal: "environment" } }, audio: false };
-
       stream = await navigator.mediaDevices.getUserMedia(constraints);
       videoEl.srcObject = stream;
       camWrap.style.display = "block";
@@ -585,24 +865,17 @@
       await videoEl.play();
     }
 
-    // Автоматический подбор камеры со вспышкой (важно для Samsung S24 Ultra с 4 камерами)
     async function startCamera(forcedDeviceId = null) {
       if (!requireWorkshop()) return;
       if (activeTab === "inventory" && !requireShelf()) return;
-
       try {
         await openCameraStream(forcedDeviceId);
-
         if (!forcedDeviceId && navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
           const devices = await navigator.mediaDevices.enumerateDevices();
           backCameras = devices.filter(d => d.kind === "videoinput" && !/front|przedni/i.test(d.label));
-          if (backCameras.length > 1) {
-            btnSwitchCam.style.display = "inline-block";
-          }
-
+          if (backCameras.length > 1) btnSwitchCam.style.display = "inline-block";
           const currentTrack = stream.getVideoTracks()[0];
           const caps = currentTrack.getCapabilities ? currentTrack.getCapabilities() : {};
-          // Если у текущей камеры нет torch (например, открылся ширик 0.6x), перебираем тыльные камеры и ищем основной 1x с torch: true
           if (!caps.torch && backCameras.length > 1) {
             for (let i = 0; i < backCameras.length; i++) {
               const dev = backCameras[i];
@@ -611,21 +884,17 @@
                 await openCameraStream(dev.deviceId);
                 const t = stream.getVideoTracks()[0];
                 const c = t.getCapabilities ? t.getCapabilities() : {};
-                if (c.torch) {
-                  currentCamIdx = i;
-                  break;
-                }
+                if (c.torch) { currentCamIdx = i; break; }
               } catch (_) {}
             }
           }
         }
-
         const activeTrack = stream.getVideoTracks()[0];
         const finalCaps = activeTrack.getCapabilities ? activeTrack.getCapabilities() : {};
         btnSwitchCam.textContent = `Obiektyw (${currentCamIdx + 1}/${Math.max(1, backCameras.length)})`;
         setStatus(finalCaps.torch
           ? "Kamera główna włączona (latarka gotowa)."
-          : "Kamera włączona (spróbuj przycisk Obiektyw, jeśli brak latarki).");
+          : "Kamera włączona (kliknij Obiektyw, jeśli brak latarki).");
         runDetectionLoop();
       } catch (err) {
         setStatus("Błąd kamery: " + err.message, true);
@@ -635,14 +904,8 @@
     function stopCamera() {
       if (rafId) cancelAnimationFrame(rafId);
       rafId = null;
-      if (zxingReader) {
-        try { zxingReader.reset(); } catch (_) {}
-        zxingReader = null;
-      }
-      if (stream) {
-        stream.getTracks().forEach(t => t.stop());
-        stream = null;
-      }
+      if (zxingReader) { try { zxingReader.reset(); } catch (_) {} zxingReader = null; }
+      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
       camWrap.style.display = "none";
       btnOcr.style.display = "none";
       torchOn = false;
@@ -650,13 +913,9 @@
     }
 
     async function toggleTorch() {
-      if (!stream) {
-        setStatus("Najpierw włącz kamerę!", true);
-        return;
-      }
+      if (!stream) { setStatus("Najpierw włącz kamerę!", true); return; }
       const track = stream.getVideoTracks()[0];
       if (!track) return;
-
       const target = !torchOn;
       try {
         await track.applyConstraints({ advanced: [{ torch: target }] });
@@ -692,13 +951,75 @@
       downloadFile(`${ws}_katalog_${new Date().toISOString().slice(0, 10)}.csv`, lines);
     }
 
+    // Выгрузка Excel (.xlsx) с 2 листами:
+    // Arkusz 1: Uporzadkowane_Polki (полки по математической логике от 0 вглубь, повторы 2 szt., 3 szt., 5 szt.)
+    // Arkusz 2: Pelne_Logi_Czas (все операции по хронологии со временем скана)
+    function exportExcelReport() {
+      const wsName = (requireWorkshop() || "PESA").replace(/[^a-zA-Z0-9_-]+/g, "_");
+      if (typeof XLSX === "undefined") {
+        setStatus("Biblioteka Excel nie załadowana — pobieram CSV.", true);
+        exportInventoryCsv();
+        return;
+      }
+
+      const summaryRows = buildOrderedSummary().map((r, idx) => ({
+        "Lp.": idx + 1,
+        "Wydział / Hala": workshopEl.value.trim(),
+        "Regał / Półka": r.shelf,
+        "Kod kreskowy": r.code,
+        "Ilość (szt.)": r.qtyLabel,
+        "Liczba skanów": r.count,
+        "Indeks PESA": r.pesa,
+        "Nazwa": r.name,
+        "Wymiar": r.dim,
+        "Norma": r.norm,
+        "Indeks Bossard": r.bossard,
+        "Pierwszy skan": r.firstTime,
+        "Ostatni skan": r.lastTime,
+        "Operatorzy": r.operatorsStr
+      }));
+
+      const sortedLogs = [...inventory].sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      const logRows = sortedLogs.map((r, idx) => ({
+        "Lp.": idx + 1,
+        "Czas skanu": r.timeStr,
+        "Wydział / Hala": workshopEl.value.trim(),
+        "Regał / Półka": r.shelf,
+        "Kod kreskowy": r.code,
+        "Indeks PESA": r.pesa,
+        "Nazwa": r.name,
+        "Wymiar": r.dim,
+        "Operator": r.operator,
+        "Status": r.code === "0" ? "Pusta półka" : (r.matched ? "W katalogu" : "Nowy kod")
+      }));
+
+      const wb = XLSX.utils.book_new();
+      const ws1 = XLSX.utils.json_to_sheet(summaryRows.length ? summaryRows : [{ "Info": "Brak danych" }]);
+      const ws2 = XLSX.utils.json_to_sheet(logRows.length ? logRows : [{ "Info": "Brak logów" }]);
+
+      ws1["!cols"] = [
+        { wch: 5 }, { wch: 16 }, { wch: 14 }, { wch: 24 }, { wch: 12 }, { wch: 13 },
+        { wch: 20 }, { wch: 26 }, { wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 20 }, { wch: 20 }, { wch: 18 }
+      ];
+      ws2["!cols"] = [
+        { wch: 5 }, { wch: 20 }, { wch: 16 }, { wch: 14 }, { wch: 24 },
+        { wch: 20 }, { wch: 26 }, { wch: 16 }, { wch: 16 }, { wch: 14 }
+      ];
+
+      XLSX.utils.book_append_sheet(wb, ws1, "Uporzadkowane_Polki");
+      XLSX.utils.book_append_sheet(wb, ws2, "Pelne_Logi_Czas");
+      XLSX.writeFile(wb, `${wsName}_raport_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      setStatus("Wygenerowano raport Excel (.xlsx) z 2 arkuszami.");
+    }
+
     function exportInventoryCsv() {
       const ws = (requireWorkshop() || "wydzial").replace(/[^a-zA-Z0-9_-]+/g, "_");
-      const lines = ["Polka;Kod_Kreskowy;Indeks_PESA;Nazwa;Wymiar"];
-      for (const r of inventory) {
-        lines.push([r.shelf, r.code, r.pesa, r.name, r.dim].map(esc).join(";"));
-      }
-      downloadFile(`${ws}_inwentaryzacja_${new Date().toISOString().slice(0, 10)}.csv`, lines);
+      const lines = ["Lp;Czas_Skanu;Operator;Polka;Kod_Kreskowy;Indeks_PESA;Nazwa;Wymiar"];
+      const sortedLogs = [...inventory].sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      sortedLogs.forEach((r, idx) => {
+        lines.push([idx + 1, r.timeStr, r.operator, r.shelf, r.code, r.pesa, r.name, r.dim].map(esc).join(";"));
+      });
+      downloadFile(`${ws}_logi_${new Date().toISOString().slice(0, 10)}.csv`, lines);
     }
 
     function importCsv(file) {
@@ -759,25 +1080,55 @@
       document.getElementById("kpiEmpty").textContent = emptyCount;
       document.getElementById("kpiMatched").textContent = matchedCount;
 
+      // Таблица 1: Упорядоченные полки от 0 вглубь + повторы
+      const summaryTbody = document.getElementById("summaryTbody");
+      summaryTbody.innerHTML = "";
+      const summaryRows = buildOrderedSummary();
+      for (const s of summaryRows) {
+        const tr = document.createElement("tr");
+        const info = [s.pesa, s.name, s.dim].filter(Boolean).join(" • ") || "-";
+        const qtyClass = s.count > 1 ? "badge-ok" : "";
+        tr.innerHTML = `
+          <td><b>${s.shelf}</b></td>
+          <td>${s.code}</td>
+          <td><span class="${qtyClass}">${s.qtyLabel}</span></td>
+          <td>${info}</td>
+          <td>${(s.lastTime || "").slice(11)}</td>
+        `;
+        summaryTbody.appendChild(tr);
+      }
+
+      // Таблица 2: Полные логи по времени (свежие сверху для удобства просмотра)
       const invTbody = document.getElementById("invTbody");
       invTbody.innerHTML = "";
-      for (let i = inventory.length - 1; i >= 0; i--) {
-        const r = inventory[i];
+      const sortedLogs = [...inventory].sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      for (let i = sortedLogs.length - 1; i >= 0; i--) {
+        const r = sortedLogs[i];
         const tr = document.createElement("tr");
-        const info = [r.name, r.pesa, r.dim].filter(Boolean).join(" • ") || "-";
+        const info = [r.name, r.pesa, r.dim].filter(Boolean).join(" • ");
         const badge = r.code === "0"
           ? `<span class="badge-miss">Pusta</span>`
-          : (r.matched ? `<span class="badge-ok">W katalogu</span>` : `<span class="badge-miss">Nowy kod</span>`);
-        tr.innerHTML = `<td>${i + 1}</td><td>${r.shelf}</td><td>${r.code}</td><td>${info}</td><td>${badge}</td>`;
+          : (r.matched ? `<span class="badge-ok">${info || "W katalogu"}</span>` : `<span class="badge-miss">Nowy kod</span>`);
+        tr.innerHTML = `
+          <td>${i + 1}</td>
+          <td>${r.timeStr || "-"}</td>
+          <td>${r.operator || "-"}</td>
+          <td><b>${r.shelf}</b></td>
+          <td>${r.code}</td>
+          <td>${badge}</td>
+        `;
         invTbody.appendChild(tr);
       }
     }
 
     workshopEl.addEventListener("input", () => { workshopEl.classList.remove("invalid"); saveAll(); });
     shelfEl.addEventListener("input", () => { shelfEl.classList.remove("invalid"); saveAll(); });
+    operatorEl.addEventListener("input", saveAll);
 
     document.getElementById("tabCatalogBtn").addEventListener("click", () => switchTab("catalog"));
     document.getElementById("tabInvBtn").addEventListener("click", () => switchTab("inventory"));
+    document.getElementById("tabTeamBtn").addEventListener("click", () => switchTab("team"));
+
     document.getElementById("btnStart").addEventListener("click", () => startCamera());
     document.getElementById("btnStop").addEventListener("click", stopCamera);
     btnTorch.addEventListener("click", toggleTorch);
@@ -814,13 +1165,33 @@
       const inp = document.getElementById("manualCode");
       if (inp.value.trim()) { addInventoryScan(inp.value.trim()); inp.value = ""; }
     });
+    document.getElementById("btnExportXlsx").addEventListener("click", exportExcelReport);
     document.getElementById("btnExportInvCsv").addEventListener("click", exportInventoryCsv);
-    document.getElementById("btnUndo").addEventListener("click", () => { inventory.pop(); saveAll(); renderAll(); });
+    document.getElementById("btnUndo").addEventListener("click", async () => {
+      const myOp = operatorEl.value.trim() || "Admin 1";
+      for (let i = inventory.length - 1; i >= 0; i--) {
+        if (inventory[i].operator === myOp) {
+          const removed = inventory.splice(i, 1)[0];
+          saveAll();
+          renderAll();
+          if (syncActive && removed && removed.id) {
+            const base = getFirebaseBase();
+            if (base) fetch(`${base}/scans/${encodeURIComponent(removed.id)}.json`, { method: "DELETE" }).catch(() => {});
+          }
+          break;
+        }
+      }
+    });
     document.getElementById("btnClearInv").addEventListener("click", () => {
-      if (confirm("Wyczyścić wszystkie skany inwentaryzacji?")) { inventory = []; saveAll(); renderAll(); }
+      if (confirm("Wyczyścić lokalne skany inwentaryzacji?")) { inventory = []; saveAll(); renderAll(); }
     });
 
-    switchTab("catalog");
+    document.getElementById("btnConnectSync").addEventListener("click", startSyncLoop);
+    document.getElementById("btnPullNow").addEventListener("click", () => pullFromCloud(false));
+    document.getElementById("btnDisconnectSync").addEventListener("click", stopSyncLoop);
+
+    if (syncActive) startSyncLoop();
+    switchTab("inventory");
   </script>
 </body>
 </html>
