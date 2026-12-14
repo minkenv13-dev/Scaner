@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PESA — Katalog, Inwentaryzacja i Zespół (v4.1)</title>
+  <title>PESA — Katalog, Inwentaryzacja i Zespół (v4.2)</title>
   <script src="https://unpkg.com/@zxing/library@0.21.2/umd/index.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -299,9 +299,9 @@
     const DEFAULT_FB_ROOM = "Obreczarnia";
     const DEFAULT_WORKSHOP = "Obreczarnia";
 
-    const CAT_KEY = "pesa_catalog_v41";
-    const INV_KEY = "pesa_inventory_v41";
-    const META_KEY = "pesa_meta_v41";
+    const CAT_KEY = "pesa_catalog_v42";
+    const INV_KEY = "pesa_inventory_v42";
+    const META_KEY = "pesa_meta_v42";
 
     const NORM_HINTS = [
       { re: /\bDIN\s*9021\b/i, name: "Podkładka powiększana" },
@@ -643,7 +643,7 @@
       const clean = String(code || "").trim();
       if (!clean) return;
       const now = Date.now();
-      if (clean !== "0" && clean === lastScanCode && now - lastScanTime < 1200) return;
+      if (clean !== "0" && clean === lastScanCode && now - lastScanTime < 2000) return;
       lastScanCode = clean;
       lastScanTime = now;
 
@@ -713,19 +713,19 @@
         syncBadge.textContent = `Online: ${fbRoomEl.value.trim()}`;
 
         if (data && data.scans) {
-          const remoteScans = Object.values(data.scans);
-          const byId = new Map(inventory.map(r => [r.id, r]));
-          let changed = false;
+          const remoteScans = Object.values(data.scans).filter(rs => rs && rs.id);
+          const remoteIds = new Set(remoteScans.map(rs => rs.id));
+          const byId = new Map(inventory.filter(r => remoteIds.has(r.id)).map(r => [r.id, r]));
           for (const rs of remoteScans) {
-            if (rs && rs.id && !byId.has(rs.id)) {
+            if (!byId.has(rs.id)) {
               byId.set(rs.id, rs);
-              changed = true;
             }
           }
-          if (changed) {
-            inventory = Array.from(byId.values()).sort((a, b) => (a.ts || 0) - (b.ts || 0));
-            saveAll();
-          }
+          inventory = Array.from(byId.values()).sort((a, b) => (a.ts || 0) - (b.ts || 0));
+          saveAll();
+        } else if (data && !data.scans && inventory.length > 0) {
+          inventory = [];
+          saveAll();
         }
 
         if (data && data.catalog) {
@@ -1176,8 +1176,49 @@
         }
       }
     });
+    let clearInvConfirmPending = false;
+    let clearInvConfirmTimer = null;
+
+    async function clearInventoryAll() {
+      inventory = [];
+      lastScanCode = "";
+      lastScanTime = 0;
+      saveAll();
+      renderAll();
+      if (syncActive) {
+        const base = getFirebaseBase();
+        if (base) {
+          try {
+            const res = await fetch(`${base}/scans.json`, { method: "DELETE" });
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            setStatus("Wyczyszczono skany (lokalnie i w pokoju online).");
+            return;
+          } catch (err) {
+            setStatus("Wyczyszczono lokalnie, błąd usuwania w Firebase: " + err.message, true);
+            return;
+          }
+        }
+      }
+      setStatus("Wyczyszczono lokalne skany.");
+    }
+
     document.getElementById("btnClearInv").addEventListener("click", () => {
-      if (confirm("Wyczyścić lokalne skany inwentaryzacji?")) { inventory = []; saveAll(); renderAll(); }
+      const btn = document.getElementById("btnClearInv");
+      if (!clearInvConfirmPending) {
+        clearInvConfirmPending = true;
+        btn.textContent = "Potwierdź (kliknij jeszcze raz)";
+        setStatus("Kliknij «Potwierdź» ponownie w ciągu 4 sek., aby usunąć wszystkie skany.", true);
+        if (clearInvConfirmTimer) clearTimeout(clearInvConfirmTimer);
+        clearInvConfirmTimer = setTimeout(() => {
+          clearInvConfirmPending = false;
+          btn.textContent = "Wyczyść skany";
+        }, 4000);
+        return;
+      }
+      clearInvConfirmPending = false;
+      if (clearInvConfirmTimer) clearTimeout(clearInvConfirmTimer);
+      btn.textContent = "Wyczyść skany";
+      clearInventoryAll();
     });
 
     document.getElementById("btnConnectSync").addEventListener("click", startSyncLoop);
