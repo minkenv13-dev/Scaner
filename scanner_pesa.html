@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PESA Barcode Scanner → CSV</title>
+  <script src="https://unpkg.com/@zxing/library@0.21.2/umd/index.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 14px; background: #111418; color: #f3f4f6; }
+    .box { max-width: 640px; margin: 0 auto; background: #1b2028; border-radius: 12px; padding: 14px; }
+    h1 { margin: 0 0 12px; font-size: 18px; }
+    label { display: block; font-size: 12px; color: #9ca3af; margin-bottom: 4px; }
+    input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #374151; background: #111418; color: #fff; font-size: 16px; margin-bottom: 10px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    button { padding: 10px 14px; border-radius: 8px; border: 0; font-weight: 600; font-size: 14px; cursor: pointer; }
+    .btn-primary { background: #2563eb; color: #fff; }
+    .btn-warn { background: #d97706; color: #fff; }
+    .btn-success { background: #16a34a; color: #fff; }
+    .btn-danger { background: #dc2626; color: #fff; }
+    .btn-sec { background: #374151; color: #f3f4f6; }
+    video { width: 100%; max-height: 280px; background: #000; border-radius: 10px; object-fit: cover; display: none; margin-bottom: 10px; }
+    .status { padding: 8px 10px; border-radius: 8px; background: #262d38; font-size: 13px; margin-bottom: 10px; }
+    .flash { background: #14532d !important; transition: background 0.25s; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+    th, td { border-bottom: 1px solid #2d3542; padding: 6px 8px; text-align: left; }
+    th { color: #9ca3af; }
+    .list-wrap { max-height: 240px; overflow-y: auto; border: 1px solid #2d3542; border-radius: 8px; padding: 4px 8px; background: #14181f; }
+  </style>
+</head>
+<body>
+  <div class="box" id="appBox">
+    <h1>Сканер этикеток → CSV</h1>
+
+    <label for="workshop">Цех (идёт в имя файла)</label>
+    <input id="workshop" type="text" placeholder="Например: Obreczarnia" />
+
+    <label for="shelf">Стеллаж / полка</label>
+    <input id="shelf" type="text" placeholder="Например: #R1P0" />
+
+    <div class="row">
+      <button class="btn-primary" id="btnStart">Включить камеру</button>
+      <button class="btn-sec" id="btnStop">Стоп</button>
+      <button class="btn-sec" id="btnTorch">Фонарик</button>
+      <button class="btn-warn" id="btnEmpty">Пустая полка (0)</button>
+    </div>
+
+    <video id="video" playsinline muted></video>
+
+    <label for="manualCode">Ручной ввод / тест штрихкода</label>
+    <div class="row">
+      <input id="manualCode" type="text" placeholder="Введите код и нажмите Добавить" style="flex:1; margin-bottom:0;" />
+      <button class="btn-sec" id="btnAddManual">Добавить</button>
+    </div>
+
+    <div class="status" id="status" style="margin-top:10px;">Готово к работе. Записей: <span id="count">0</span></div>
+
+    <div class="row">
+      <button class="btn-success" id="btnCsv">Скачать CSV</button>
+      <button class="btn-sec" id="btnUndo">Удалить последнюю</button>
+      <button class="btn-danger" id="btnClear">Очистить всё</button>
+    </div>
+
+    <div class="list-wrap">
+      <table>
+        <thead>
+          <tr><th>#</th><th>Polka</th><th>Kod_Kreskowy</th></tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "pesa_scan_records_v1";
+    const META_KEY = "pesa_scan_meta_v1";
+
+    const workshopEl = document.getElementById("workshop");
+    const shelfEl = document.getElementById("shelf");
+    const videoEl = document.getElementById("video");
+    const statusEl = document.getElementById("status");
+    const tbodyEl = document.getElementById("tbody");
+    const countEl = document.getElementById("count");
+    const appBox = document.getElementById("appBox");
+
+    let records = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    const meta = JSON.parse(localStorage.getItem(META_KEY) || "{}");
+    workshopEl.value = meta.workshop || "";
+    shelfEl.value = meta.shelf || "#";
+
+    let stream = null;
+    let rafId = null;
+    let zxingReader = null;
+    let lastCode = "";
+    let lastTime = 0;
+    let torchOn = false;
+
+    function saveMeta() {
+      localStorage.setItem(META_KEY, JSON.stringify({
+        workshop: workshopEl.value.trim(),
+        shelf: shelfEl.value.trim()
+      }));
+    }
+
+    function normalizeShelf(raw) {
+      let s = (raw || "").trim();
+      if (!s) return "#UNKNOWN";
+      if (!s.startsWith("#")) s = "#" + s;
+      return s;
+    }
+
+    function beep() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.type = "sine";
+        osc.frequency.value = 1046;
+        gain.gain.value = 0.15;
+        osc.start();
+        setTimeout(() => { osc.stop(); ctx.close(); }, 110);
+      } catch (_) {}
+      if (navigator.vibrate) navigator.vibrate(90);
+    }
+
+    function addRecord(code) {
+      const cleanCode = String(code || "").trim();
+      if (!cleanCode) return;
+      const now = Date.now();
+      // Защита от случайного 5-кратного срабатывания за 1.2 сек на одном штрихкоде
+      if (cleanCode === lastCode && now - lastTime < 1200) return;
+      lastCode = cleanCode;
+      lastTime = now;
+
+      const shelf = normalizeShelf(shelfEl.value);
+      shelfEl.value = shelf;
+      saveMeta();
+
+      records.push({ shelf, code: cleanCode });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+      beep();
+      appBox.classList.add("flash");
+      setTimeout(() => appBox.classList.remove("flash"), 250);
+      render();
+      setStatus(`Записано: ${shelf} → ${cleanCode}`);
+    }
+
+    function setStatus(msg) {
+      statusEl.innerHTML = `${msg} | Всего записей: <span id="count">${records.length}</span>`;
+    }
+
+    function render() {
+      countEl.textContent = records.length;
+      tbodyEl.innerHTML = "";
+      // Показываем свежие сверху
+      for (let i = records.length - 1; i >= 0; i--) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td>${i + 1}</td><td>${records[i].shelf}</td><td>${records[i].code}</td>`;
+        tbodyEl.appendChild(tr);
+      }
+      setStatus(statusEl.textContent.split("|")[0].trim());
+    }
+
+    async function startCamera() {
+      stopCamera();
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+        videoEl.srcObject = stream;
+        videoEl.style.display = "block";
+        await videoEl.play();
+        setStatus("Камера запущена. Наведите на штрихкод.");
+
+        if ("BarcodeDetector" in window) {
+          const detector = new window.BarcodeDetector({
+            formats: ["code_128", "code_39", "ean_13", "ean_8", "qr_code", "data_matrix"]
+          });
+          const loopNative = async () => {
+            if (!stream) return;
+            try {
+              const barcodes = await detector.detect(videoEl);
+              if (barcodes.length > 0 && barcodes[0].rawValue) {
+                addRecord(barcodes[0].rawValue);
+              }
+            } catch (_) {}
+            rafId = requestAnimationFrame(loopNative);
+          };
+          rafId = requestAnimationFrame(loopNative);
+        } else if (window.ZXing) {
+          zxingReader = new window.ZXing.BrowserMultiFormatReader();
+          zxingReader.decodeFromVideoElement(videoEl, (result) => {
+            if (result && result.getText()) addRecord(result.getText());
+          });
+        } else {
+          setStatus("Автосканер недоступен в этом браузере. Используйте ручной ввод.");
+        }
+      } catch (err) {
+        setStatus("Ошибка камеры: " + err.message + " (нужен HTTPS или localhost)");
+      }
+    }
+
+    function stopCamera() {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = null;
+      if (zxingReader) {
+        try { zxingReader.reset(); } catch (_) {}
+        zxingReader = null;
+      }
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+      }
+      videoEl.style.display = "none";
+      torchOn = false;
+    }
+
+    async function toggleTorch() {
+      if (!stream) return;
+      const track = stream.getVideoTracks()[0];
+      if (!track || !track.getCapabilities) return;
+      const caps = track.getCapabilities();
+      if (!caps.torch) {
+        setStatus("Фонарик не поддерживается камерой этого устройства.");
+        return;
+      }
+      torchOn = !torchOn;
+      await track.applyConstraints({ advanced: [{ torch: torchOn }] });
+      setStatus(torchOn ? "Фонарик включён." : "Фонарик выключен.");
+    }
+
+    function downloadCsv() {
+      const ws = (workshopEl.value.trim() || "cech").replace(/[^a-zA-Z0-9_-]+/g, "_");
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const lines = ["Polka;Kod_Kreskowy"];
+      for (const r of records) {
+        lines.push(`${r.shelf};${r.code}`);
+      }
+      const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${ws}_${dateStr}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    workshopEl.addEventListener("input", saveMeta);
+    shelfEl.addEventListener("input", saveMeta);
+    document.getElementById("btnStart").addEventListener("click", startCamera);
+    document.getElementById("btnStop").addEventListener("click", stopCamera);
+    document.getElementById("btnTorch").addEventListener("click", toggleTorch);
+    document.getElementById("btnEmpty").addEventListener("click", () => addRecord("0"));
+    document.getElementById("btnAddManual").addEventListener("click", () => {
+      const val = document.getElementById("manualCode").value;
+      if (val.trim()) {
+        addRecord(val);
+        document.getElementById("manualCode").value = "";
+      }
+    });
+    document.getElementById("btnCsv").addEventListener("click", downloadCsv);
+    document.getElementById("btnUndo").addEventListener("click", () => {
+      records.pop();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+      render();
+      setStatus("Последняя запись удалена.");
+    });
+    document.getElementById("btnClear").addEventListener("click", () => {
+      if (confirm("Удалить все сохранённые записи?")) {
+        records = [];
+        localStorage.setItem(STORAGE_KEY, "[]");
+        render();
+        setStatus("Список очищен.");
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>
