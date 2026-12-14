@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PESA — Katalog, Inwentaryzacja i Zespół (v4.4)</title>
+  <title>PESA — Katalog, Inwentaryzacja i Zespół (v4.5)</title>
   <script src="https://unpkg.com/@zxing/library@0.21.2/umd/index.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -299,9 +299,9 @@
     const DEFAULT_FB_ROOM = "Obreczarnia";
     const DEFAULT_WORKSHOP = "Obreczarnia";
 
-    const CAT_KEY = "pesa_catalog_v44";
-    const INV_KEY = "pesa_inventory_v44";
-    const META_KEY = "pesa_meta_v44";
+    const CAT_KEY = "pesa_catalog_v45";
+    const INV_KEY = "pesa_inventory_v45";
+    const META_KEY = "pesa_meta_v45";
 
     const NORM_HINTS = [
       { re: /\bDIN\s*9021\b/i, name: "Podkładka powiększana" },
@@ -647,15 +647,25 @@
       if (syncActive) pushCatalogItemToCloud(item);
     }
 
+    let anyScanBusy = false;
+    let lastAnyScanTime = 0;
+
     async function addInventoryScan(code) {
       const shelf = requireShelf();
       if (!shelf) return;
       const clean = String(code || "").trim();
       if (!clean) return;
       const now = Date.now();
-      if (clean !== "0" && clean === lastScanCode && now - lastScanTime < 2000) return;
+      if (anyScanBusy) return;
+      // Короткая пауза между любыми срабатываниями, чтобы флагманская камера S24 Ultra не сыпала пачкой
+      if (clean !== "0" && now - lastAnyScanTime < 550) return;
+      // Анти-дребезг на один и тот же код
+      if (clean !== "0" && clean === lastScanCode && now - lastScanTime < 2600) return;
+      anyScanBusy = true;
+      lastAnyScanTime = now;
       lastScanCode = clean;
       lastScanTime = now;
+      setTimeout(() => { anyScanBusy = false; }, 180);
 
       const found = catalog.find(c => c.code === clean || c.pesa === clean);
       const record = {
@@ -828,19 +838,27 @@
         const detector = new window.BarcodeDetector({
           formats: ["code_128", "code_39", "ean_13", "ean_8", "qr_code", "data_matrix"]
         });
-        const loop = async () => {
+        let lastDetectTick = 0;
+        const loop = async (ts = 0) => {
           if (!stream) return;
-          if (!ocrBusy) {
+          if (!ocrBusy && !anyScanBusy && ts - lastDetectTick >= 180) {
+            lastDetectTick = ts;
             try {
               const res = await detector.detect(videoEl);
               if (res.length > 0 && res[0].rawValue) {
-                const val = res[0].rawValue;
+                const val = String(res[0].rawValue || "").trim();
                 if (activeTab === "catalog") {
-                  document.getElementById("catBarcode").value = val;
-                  const found = catalog.find(c => c.code === val);
-                  if (found) fillCatalogForm(found);
-                  beep();
-                  setStatus("Odczytano kod do katalogu: " + val);
+                  const prevCat = document.getElementById("catBarcode").value.trim();
+                  const nowCat = Date.now();
+                  if (!(val === lastScanCode && nowCat - lastScanTime < 2000) || val !== prevCat) {
+                    lastScanCode = val;
+                    lastScanTime = nowCat;
+                    document.getElementById("catBarcode").value = val;
+                    const found = catalog.find(c => c.code === val);
+                    if (found) fillCatalogForm(found);
+                    beep();
+                    setStatus("Odczytano kod do katalogu: " + val);
+                  }
                 } else {
                   addInventoryScan(val);
                 }
@@ -1254,6 +1272,8 @@
       inventory = [];
       lastScanCode = "";
       lastScanTime = 0;
+      lastAnyScanTime = 0;
+      anyScanBusy = false;
       saveAll();
       renderAll();
       if (syncActive) {
