@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PESA — Katalog, Inwentaryzacja i Zespół (v4.0)</title>
+  <title>PESA — Katalog, Inwentaryzacja i Zespół (v4.1)</title>
   <script src="https://unpkg.com/@zxing/library@0.21.2/umd/index.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -270,16 +270,16 @@
       <div class="card">
         <h2>Wspólne skanowanie online (2+ pracowników jednocześnie)</h2>
         <p class="hint">
-          Aby 2 osoby mogły jednocześnie skanować różne regały na swoich telefonach i widzieć wspólny raport na żywo, wpisz adres <b>Firebase Realtime Database</b> (darmowy plan Spark w Google Firebase) oraz wspólną nazwę pokoju/zmiany. Bez URL aplikacja działa lokalnie na jednym urządzeniu.
+          Pokój online jest skonfigurowany domyślnie (<b>Obreczarnia</b>) pod bazę Firebase Realtime Database. Wystarczy wysłać link i wpisać swoje imię w polu <b>3. Operator / Admin</b>. W razie potrzeby można zmienić pokój lub URL poniżej.
         </p>
         <div class="grid2">
           <div>
             <label for="fbDbUrl">Firebase Realtime Database URL</label>
-            <input id="fbDbUrl" type="text" placeholder="https://twoj-projekt-default-rtdb.europe-west1.firebasedatabase.app" />
+            <input id="fbDbUrl" type="text" placeholder="https://scaner-c8013-default-rtdb.europe-west1.firebasedatabase.app" />
           </div>
           <div>
             <label for="fbRoom">Pokój / Zmiana (wspólny kod dla zespołu)</label>
-            <input id="fbRoom" type="text" placeholder="Np. obreczarnia_zmiana1" />
+            <input id="fbRoom" type="text" placeholder="Np. Obreczarnia" />
           </div>
         </div>
         <div class="row">
@@ -287,7 +287,7 @@
           <button class="btn-sec" id="btnPullNow">Odśwież teraz</button>
           <button class="btn-danger" id="btnDisconnectSync">Rozłącz</button>
         </div>
-        <div class="hint" id="teamStats">Aktywni operatorzy w pokoju: brak połączenia online.</div>
+        <div class="hint" id="teamStats">Aktywni operatorzy w pokoju: łączenie...</div>
       </div>
     </div>
   </div>
@@ -295,9 +295,13 @@
   <canvas id="snapCanvas" style="display:none;"></canvas>
 
   <script>
-    const CAT_KEY = "pesa_catalog_v4";
-    const INV_KEY = "pesa_inventory_v4";
-    const META_KEY = "pesa_meta_v4";
+    const DEFAULT_FB_URL = "https://scaner-c8013-default-rtdb.europe-west1.firebasedatabase.app";
+    const DEFAULT_FB_ROOM = "Obreczarnia";
+    const DEFAULT_WORKSHOP = "Obreczarnia";
+
+    const CAT_KEY = "pesa_catalog_v41";
+    const INV_KEY = "pesa_inventory_v41";
+    const META_KEY = "pesa_meta_v41";
 
     const NORM_HINTS = [
       { re: /\bDIN\s*9021\b/i, name: "Podkładka powiększana" },
@@ -312,9 +316,9 @@
       { re: /\bDIN\s*7981\b|\bDIN\s*7982\b|\bDIN\s*7504\b/i, name: "Wkręt" }
     ];
 
-    let catalog = JSON.parse(localStorage.getItem(CAT_KEY) || localStorage.getItem("pesa_catalog_v3") || "[]");
-    let inventory = JSON.parse(localStorage.getItem(INV_KEY) || localStorage.getItem("pesa_inventory_v3") || "[]");
-    const meta = JSON.parse(localStorage.getItem(META_KEY) || localStorage.getItem("pesa_meta_v3") || "{}");
+    let catalog = JSON.parse(localStorage.getItem(CAT_KEY) || localStorage.getItem("pesa_catalog_v4") || localStorage.getItem("pesa_catalog_v3") || "[]");
+    let inventory = JSON.parse(localStorage.getItem(INV_KEY) || localStorage.getItem("pesa_inventory_v4") || localStorage.getItem("pesa_inventory_v3") || "[]");
+    const meta = JSON.parse(localStorage.getItem(META_KEY) || localStorage.getItem("pesa_meta_v4") || localStorage.getItem("pesa_meta_v3") || "{}");
 
     const workshopEl = document.getElementById("workshop");
     const shelfEl = document.getElementById("shelf");
@@ -332,13 +336,13 @@
     const fbRoomEl = document.getElementById("fbRoom");
     const syncBadge = document.getElementById("syncBadge");
 
-    workshopEl.value = meta.workshop || "";
+    workshopEl.value = meta.workshop || DEFAULT_WORKSHOP;
     shelfEl.value = meta.shelf || "";
     operatorEl.value = meta.operator || "Admin 1";
-    fbDbUrlEl.value = meta.fbDbUrl || "";
-    fbRoomEl.value = meta.fbRoom || "";
+    fbDbUrlEl.value = meta.fbDbUrl || DEFAULT_FB_URL;
+    fbRoomEl.value = meta.fbRoom || DEFAULT_FB_ROOM;
 
-    let activeTab = "catalog";
+    let activeTab = "inventory";
     let stream = null;
     let rafId = null;
     let zxingReader = null;
@@ -349,7 +353,7 @@
     let backCameras = [];
     let currentCamIdx = 0;
     let syncTimer = null;
-    let syncActive = Boolean(meta.fbDbUrl && meta.fbRoom);
+    let syncActive = Boolean(fbDbUrlEl.value.trim() && fbRoomEl.value.trim());
 
     function formatTimestamp(ts = Date.now()) {
       const d = new Date(ts);
@@ -361,7 +365,6 @@
       return `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     }
 
-    // Нормализация старых записей без времени/id
     inventory = inventory.map((r, i) => ({
       id: r.id || `legacy_${i}_${r.shelf}_${r.code}`,
       ts: r.ts || Date.now() - (inventory.length - i) * 1000,
@@ -446,8 +449,6 @@
       setTimeout(() => appBox.classList.remove("flash"), 240);
     }
 
-    // Естественная (математическая) сортировка полок от 0 и далее с сохранением глубины:
-    // #R0P0 -> #R0P1 -> #R0P2 -> #R0P10 -> #R1P0 -> #R1P1 -> #R2P0 -> #R10P0
     function parseShelfTokens(shelfStr) {
       const s = String(shelfStr || "").replace(/^#+/, "").trim().toUpperCase();
       return s.match(/(\d+|[^\d]+)/g) || [s];
@@ -472,7 +473,6 @@
       return 0;
     }
 
-    // Группировка для Листа 1 (упорядоченные полки + подсчёт повторов 2 szt., 3 szt., 5 szt.)
     function buildOrderedSummary() {
       const sortedLogs = [...inventory].sort((a, b) => (a.ts || 0) - (b.ts || 0));
       const map = new Map();
@@ -670,7 +670,6 @@
       if (syncActive) pushScanToCloud(record);
     }
 
-    // === Облачная синхронизация Firebase Realtime Database (REST API без SDK) ===
     function getFirebaseBase() {
       const url = fbDbUrlEl.value.trim().replace(/\/+$/, "");
       const room = fbRoomEl.value.trim().replace(/[^a-zA-Z0-9_-]+/g, "_");
@@ -747,6 +746,7 @@
       } catch (err) {
         syncBadge.classList.remove("live");
         syncBadge.textContent = "Błąd sync";
+        document.getElementById("teamStats").textContent = "Błąd połączenia z Firebase: " + err.message;
         if (!silent) setStatus("Błąd połączenia z Firebase: " + err.message, true);
       }
     }
@@ -757,10 +757,9 @@
       if (!base) return;
       syncActive = true;
       saveAll();
-      // Отправляем локальные сканы, если они были сделаны до подключения
       inventory.forEach(r => pushScanToCloud(r));
       catalog.forEach(c => pushCatalogItemToCloud(c));
-      pullFromCloud(false);
+      pullFromCloud(true);
       syncTimer = setInterval(() => pullFromCloud(true), 3000);
     }
 
@@ -951,9 +950,6 @@
       downloadFile(`${ws}_katalog_${new Date().toISOString().slice(0, 10)}.csv`, lines);
     }
 
-    // Выгрузка Excel (.xlsx) с 2 листами:
-    // Arkusz 1: Uporzadkowane_Polki (полки по математической логике от 0 вглубь, повторы 2 szt., 3 szt., 5 szt.)
-    // Arkusz 2: Pelne_Logi_Czas (все операции по хронологии со временем скана)
     function exportExcelReport() {
       const wsName = (requireWorkshop() || "PESA").replace(/[^a-zA-Z0-9_-]+/g, "_");
       if (typeof XLSX === "undefined") {
@@ -1080,7 +1076,6 @@
       document.getElementById("kpiEmpty").textContent = emptyCount;
       document.getElementById("kpiMatched").textContent = matchedCount;
 
-      // Таблица 1: Упорядоченные полки от 0 вглубь + повторы
       const summaryTbody = document.getElementById("summaryTbody");
       summaryTbody.innerHTML = "";
       const summaryRows = buildOrderedSummary();
@@ -1098,7 +1093,6 @@
         summaryTbody.appendChild(tr);
       }
 
-      // Таблица 2: Полные логи по времени (свежие сверху для удобства просмотра)
       const invTbody = document.getElementById("invTbody");
       invTbody.innerHTML = "";
       const sortedLogs = [...inventory].sort((a, b) => (a.ts || 0) - (b.ts || 0));
@@ -1190,8 +1184,8 @@
     document.getElementById("btnPullNow").addEventListener("click", () => pullFromCloud(false));
     document.getElementById("btnDisconnectSync").addEventListener("click", stopSyncLoop);
 
-    if (syncActive) startSyncLoop();
     switchTab("inventory");
+    if (syncActive) startSyncLoop();
   </script>
 </body>
 </html>
