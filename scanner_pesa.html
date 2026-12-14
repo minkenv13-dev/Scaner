@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PESA — Katalog, Inwentaryzacja i Zespół (v4.2)</title>
+  <title>PESA — Katalog, Inwentaryzacja i Zespół (v4.4)</title>
   <script src="https://unpkg.com/@zxing/library@0.21.2/umd/index.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -222,9 +222,9 @@
       </div>
 
       <div class="card">
-        <h2>Podgląd uporządkowany (Arkusz 1 — Regały od 0 w głąb + powtórzenia)</h2>
+        <h2>Podgląd uporządkowany (Arkusz 1 — Suma po kodzie kreskowym, bez podziału na adminów)</h2>
         <div class="row">
-          <button class="btn-success" id="btnExportXlsx">📊 Pobierz raport Excel (.xlsx — 2 arkusze)</button>
+          <button class="btn-success" id="btnExportXlsx">📊 Pobierz raport Excel (.xlsx — 3 arkusze)</button>
           <button class="btn-sec" id="btnExportInvCsv">Pobierz CSV (logi)</button>
           <button class="btn-sec" id="btnUndo">Cofnij mój ostatni</button>
           <button class="btn-danger" id="btnClearInv">Wyczyść skany</button>
@@ -233,9 +233,9 @@
           <table>
             <thead>
               <tr>
-                <th>Regał / Półka</th>
                 <th>Kod kreskowy</th>
-                <th>Ilość skanów</th>
+                <th>Ilość</th>
+                <th>Półki</th>
                 <th>Katalog (PESA / Nazwa / Wymiar)</th>
                 <th>Ostatni skan</th>
               </tr>
@@ -299,9 +299,9 @@
     const DEFAULT_FB_ROOM = "Obreczarnia";
     const DEFAULT_WORKSHOP = "Obreczarnia";
 
-    const CAT_KEY = "pesa_catalog_v42";
-    const INV_KEY = "pesa_inventory_v42";
-    const META_KEY = "pesa_meta_v42";
+    const CAT_KEY = "pesa_catalog_v44";
+    const INV_KEY = "pesa_inventory_v44";
+    const META_KEY = "pesa_meta_v44";
 
     const NORM_HINTS = [
       { re: /\bDIN\s*9021\b/i, name: "Podkładka powiększana" },
@@ -478,13 +478,13 @@
       const map = new Map();
 
       for (const item of sortedLogs) {
-        const key = `${item.shelf}|||${item.code}`;
-        const foundCat = catalog.find(c => c.code === item.code || (item.pesa && c.pesa === item.pesa));
-        if (!map.has(key)) {
-          map.set(key, {
-            shelf: item.shelf,
-            code: item.code,
+        const codeKey = String(item.code || "").trim();
+        const foundCat = catalog.find(c => c.code === codeKey || (item.pesa && c.pesa === item.pesa));
+        if (!map.has(codeKey)) {
+          map.set(codeKey, {
+            code: codeKey,
             count: 0,
+            shelves: new Set(),
             pesa: (foundCat && foundCat.pesa) || item.pesa || "",
             name: (foundCat && foundCat.name) || item.name || "",
             dim: (foundCat && foundCat.dim) || item.dim || "",
@@ -495,29 +495,39 @@
             operators: new Set()
           });
         }
-        const entry = map.get(key);
+        const entry = map.get(codeKey);
         entry.count += 1;
+        if (item.shelf) entry.shelves.add(item.shelf);
         if (!entry.pesa && foundCat && foundCat.pesa) entry.pesa = foundCat.pesa;
         if (!entry.name && foundCat && foundCat.name) entry.name = foundCat.name;
         if (!entry.dim && foundCat && foundCat.dim) entry.dim = foundCat.dim;
+        if (!entry.norm && foundCat && foundCat.norm) entry.norm = foundCat.norm;
+        if (!entry.bossard && foundCat && foundCat.bossard) entry.bossard = foundCat.bossard;
         entry.lastTime = item.timeStr;
         if (item.operator) entry.operators.add(item.operator);
       }
 
-      const rows = Array.from(map.values());
+      const rows = Array.from(map.values()).map(r => {
+        const sortedShelves = Array.from(r.shelves).sort(compareShelvesMath);
+        return {
+          ...r,
+          shelf: sortedShelves[0] || "#0",
+          shelvesList: sortedShelves,
+          shelvesStr: sortedShelves.join(", "),
+          qtyLabel: r.code === "0" ? "Pusta (0)" : `${r.count} szt.`,
+          operatorsStr: Array.from(r.operators).join(", ")
+        };
+      });
+
       rows.sort((a, b) => {
-        const shelfCmp = compareShelvesMath(a.shelf, b.shelf);
-        if (shelfCmp !== 0) return shelfCmp;
         if (a.code === "0" && b.code !== "0") return -1;
         if (b.code === "0" && a.code !== "0") return 1;
+        const shelfCmp = compareShelvesMath(a.shelf, b.shelf);
+        if (shelfCmp !== 0) return shelfCmp;
         return a.code.localeCompare(b.code, "pl", { numeric: true });
       });
 
-      return rows.map(r => ({
-        ...r,
-        qtyLabel: r.code === "0" ? "Pusta (0)" : `${r.count} szt.`,
-        operatorsStr: Array.from(r.operators).join(", ")
-      }));
+      return rows;
     }
 
     function switchTab(tab) {
@@ -961,51 +971,112 @@
       const summaryRows = buildOrderedSummary().map((r, idx) => ({
         "Lp.": idx + 1,
         "Wydział / Hala": workshopEl.value.trim(),
-        "Regał / Półka": r.shelf,
         "Kod kreskowy": r.code,
-        "Ilość (szt.)": r.qtyLabel,
+        "Ilość": r.qtyLabel,
         "Liczba skanów": r.count,
+        "Półki": r.shelvesStr,
+        "Liczba półek": r.shelvesList.length,
         "Indeks PESA": r.pesa,
         "Nazwa": r.name,
         "Wymiar": r.dim,
         "Norma": r.norm,
         "Indeks Bossard": r.bossard,
         "Pierwszy skan": r.firstTime,
-        "Ostatni skan": r.lastTime,
-        "Operatorzy": r.operatorsStr
+        "Ostatni skan": r.lastTime
       }));
 
       const sortedLogs = [...inventory].sort((a, b) => (a.ts || 0) - (b.ts || 0));
       const logRows = sortedLogs.map((r, idx) => ({
         "Lp.": idx + 1,
         "Czas skanu": r.timeStr,
+        "Operator / Admin": r.operator,
         "Wydział / Hala": workshopEl.value.trim(),
         "Regał / Półka": r.shelf,
         "Kod kreskowy": r.code,
         "Indeks PESA": r.pesa,
         "Nazwa": r.name,
         "Wymiar": r.dim,
-        "Operator": r.operator,
         "Status": r.code === "0" ? "Pusta półka" : (r.matched ? "W katalogu" : "Nowy kod")
+      }));
+
+      // Arkusz 3: Lokalizacje — uporządkowane według półek (od 0 w głąb / naturalnie)
+      const locMap = new Map();
+      for (const r of sortedLogs) {
+        const shelfKey = String(r.shelf || "#0").trim();
+        const codeKey = String(r.code || "").trim();
+        const foundCat = catalog.find(c => c.code === codeKey || (r.pesa && c.pesa === r.pesa));
+        const pairKey = `${shelfKey}|||${codeKey}`;
+        if (!locMap.has(pairKey)) {
+          locMap.set(pairKey, {
+            shelf: shelfKey,
+            code: codeKey,
+            count: 0,
+            pesa: (foundCat && foundCat.pesa) || r.pesa || "",
+            name: (foundCat && foundCat.name) || r.name || "",
+            dim: (foundCat && foundCat.dim) || r.dim || "",
+            norm: (foundCat && foundCat.norm) || "",
+            bossard: (foundCat && foundCat.bossard) || "",
+            lastTime: r.timeStr
+          });
+        }
+        const entry = locMap.get(pairKey);
+        entry.count += 1;
+        if (!entry.pesa && foundCat && foundCat.pesa) entry.pesa = foundCat.pesa;
+        if (!entry.name && foundCat && foundCat.name) entry.name = foundCat.name;
+        if (!entry.dim && foundCat && foundCat.dim) entry.dim = foundCat.dim;
+        if (!entry.norm && foundCat && foundCat.norm) entry.norm = foundCat.norm;
+        if (!entry.bossard && foundCat && foundCat.bossard) entry.bossard = foundCat.bossard;
+        entry.lastTime = r.timeStr;
+      }
+
+      const locationEntries = Array.from(locMap.values()).sort((a, b) => {
+        const shelfCmp = compareShelvesMath(a.shelf, b.shelf);
+        if (shelfCmp !== 0) return shelfCmp;
+        if (a.code === "0" && b.code !== "0") return -1;
+        if (b.code === "0" && a.code !== "0") return 1;
+        return a.code.localeCompare(b.code, "pl", { numeric: true });
+      });
+
+      const locationRows = locationEntries.map((r, idx) => ({
+        "Lp.": idx + 1,
+        "Regał / Półka": r.shelf,
+        "Wydział / Hala": workshopEl.value.trim(),
+        "Kod kreskowy": r.code,
+        "Ilość": r.code === "0" ? "Pusta (0)" : `${r.count} szt.`,
+        "Liczba skanów": r.count,
+        "Indeks PESA": r.pesa,
+        "Nazwa": r.name,
+        "Wymiar": r.dim,
+        "Norma": r.norm,
+        "Indeks Bossard": r.bossard,
+        "Ostatni skan": r.lastTime
       }));
 
       const wb = XLSX.utils.book_new();
       const ws1 = XLSX.utils.json_to_sheet(summaryRows.length ? summaryRows : [{ "Info": "Brak danych" }]);
       const ws2 = XLSX.utils.json_to_sheet(logRows.length ? logRows : [{ "Info": "Brak logów" }]);
+      const ws3 = XLSX.utils.json_to_sheet(locationRows.length ? locationRows : [{ "Info": "Brak lokalizacji" }]);
 
       ws1["!cols"] = [
-        { wch: 5 }, { wch: 16 }, { wch: 14 }, { wch: 24 }, { wch: 12 }, { wch: 13 },
-        { wch: 20 }, { wch: 26 }, { wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 20 }, { wch: 20 }, { wch: 18 }
+        { wch: 5 }, { wch: 16 }, { wch: 24 }, { wch: 12 }, { wch: 13 },
+        { wch: 24 }, { wch: 12 }, { wch: 20 }, { wch: 26 }, { wch: 16 },
+        { wch: 12 }, { wch: 14 }, { wch: 20 }, { wch: 20 }
       ];
       ws2["!cols"] = [
-        { wch: 5 }, { wch: 20 }, { wch: 16 }, { wch: 14 }, { wch: 24 },
-        { wch: 20 }, { wch: 26 }, { wch: 16 }, { wch: 16 }, { wch: 14 }
+        { wch: 5 }, { wch: 20 }, { wch: 18 }, { wch: 16 }, { wch: 14 },
+        { wch: 24 }, { wch: 20 }, { wch: 26 }, { wch: 16 }, { wch: 14 }
+      ];
+      ws3["!cols"] = [
+        { wch: 5 }, { wch: 16 }, { wch: 16 }, { wch: 24 }, { wch: 12 },
+        { wch: 13 }, { wch: 20 }, { wch: 26 }, { wch: 16 }, { wch: 12 },
+        { wch: 14 }, { wch: 20 }
       ];
 
       XLSX.utils.book_append_sheet(wb, ws1, "Uporzadkowane_Polki");
       XLSX.utils.book_append_sheet(wb, ws2, "Pelne_Logi_Czas");
+      XLSX.utils.book_append_sheet(wb, ws3, "Lokalizacje");
       XLSX.writeFile(wb, `${wsName}_raport_${new Date().toISOString().slice(0, 10)}.xlsx`);
-      setStatus("Wygenerowano raport Excel (.xlsx) z 2 arkuszami.");
+      setStatus("Wygenerowano raport Excel (.xlsx) z 3 arkuszami.");
     }
 
     function exportInventoryCsv() {
@@ -1084,9 +1155,9 @@
         const info = [s.pesa, s.name, s.dim].filter(Boolean).join(" • ") || "-";
         const qtyClass = s.count > 1 ? "badge-ok" : "";
         tr.innerHTML = `
-          <td><b>${s.shelf}</b></td>
-          <td>${s.code}</td>
+          <td><b>${s.code || "-"}</b></td>
           <td><span class="${qtyClass}">${s.qtyLabel}</span></td>
+          <td>${s.shelvesStr || "-"}</td>
           <td>${info}</td>
           <td>${(s.lastTime || "").slice(11)}</td>
         `;
