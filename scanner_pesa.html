@@ -65,7 +65,6 @@
   <div class="box" id="appBox">
     <h1>PESA — Katalog i Inwentaryzacja</h1>
 
-    <!-- 1. Цех обязателен всегда -->
     <div class="grid2">
       <div>
         <label for="workshop">1. Wydział / Hala (OBOWIĄZKOWE)</label>
@@ -78,15 +77,15 @@
     </div>
 
     <div class="tabs">
-      <button class="tab-btn active" id="tabCatalogBtn" data-tab="catalog">1. Katalog artykułów (OCR)</button>
-      <button class="tab-btn" id="tabInvBtn" data-tab="inventory">2. Inwentaryzacja / Półki</button>
+      <button class="tab-btn active" id="tabCatalogBtn">1. Katalog artykułów (OCR)</button>
+      <button class="tab-btn" id="tabInvBtn">2. Inwentaryzacja / Półki</button>
     </div>
 
-    <!-- Общая камера для обеих вкладок -->
     <div class="row">
       <button class="btn-primary" id="btnStart">Włącz kamerę</button>
       <button class="btn-sec" id="btnStop">Stop</button>
       <button class="btn-sec" id="btnTorch">Latarka</button>
+      <button class="btn-sec" id="btnSwitchCam" style="display:none;">Obiektyw</button>
       <button class="btn-ocr" id="btnOcr" style="display:none;">📷 Skanuj etykietę (OCR + Kod)</button>
     </div>
 
@@ -97,10 +96,10 @@
 
     <div class="status" id="status">Wpisz Wydział / Halę, aby rozpocząć.</div>
 
-    <!-- ВКЛАДКА 1: КАТАЛОГ АРТИКУЛОВ -->
+    <!-- ВКЛАДКА 1: КАТАЛОГ -->
     <div class="panel active" id="panel-catalog">
       <div class="card">
-        <h2>Dane pozycji do katalogu (auto-uzupełnianie z OCR / normy / bazy)</h2>
+        <h2>Dane pozycji do katalogu</h2>
         <div class="grid2">
           <div>
             <label for="catBarcode">Kod kreskowy (Barcode)</label>
@@ -195,7 +194,7 @@
       </div>
     </div>
 
-    <!-- ВКЛАДКА 2: ИНВЕНТАРИЗАЦИЯ / ПОЛКИ -->
+    <!-- ВКЛАДКА 2: ИНВЕНТАРИЗАЦИЯ -->
     <div class="panel" id="panel-inventory">
       <div class="row">
         <button class="btn-warn" id="btnEmpty">Pusta półka (0)</button>
@@ -242,7 +241,6 @@
     const INV_KEY = "pesa_inventory_v3";
     const META_KEY = "pesa_meta_v3";
 
-    // Справочник типовых норм DIN / ISO / PN для подсказки названия, если на этикетке его нет
     const NORM_HINTS = [
       { re: /\bDIN\s*9021\b/i, name: "Podkładka powiększana" },
       { re: /\bDIN\s*125\b|\bDIN\s*433\b|\bDIN\s*6916\b/i, name: "Podkładka okrągła" },
@@ -267,8 +265,10 @@
     const camWrap = document.getElementById("camWrap");
     const videoEl = document.getElementById("video");
     const btnTorch = document.getElementById("btnTorch");
+    const btnSwitchCam = document.getElementById("btnSwitchCam");
     const btnOcr = document.getElementById("btnOcr");
     const canvasEl = document.getElementById("snapCanvas");
+    const appBox = document.getElementById("appBox");
 
     workshopEl.value = meta.workshop || "";
     shelfEl.value = meta.shelf || "";
@@ -281,6 +281,8 @@
     let lastScanTime = 0;
     let torchOn = false;
     let ocrBusy = false;
+    let backCameras = [];
+    let currentCamIdx = 0;
 
     function saveAll() {
       localStorage.setItem(CAT_KEY, JSON.stringify(catalog));
@@ -296,7 +298,6 @@
       statusEl.textContent = msg;
     }
 
-    // 1. Проверка цеха (обязателен всегда)
     function requireWorkshop() {
       const ws = (workshopEl.value || "").trim();
       if (!ws) {
@@ -310,7 +311,6 @@
       return ws;
     }
 
-    // 2. Проверка полки (обязательна для инвентаризации)
     function requireShelf() {
       if (!requireWorkshop()) return null;
       const raw = (shelfEl.value || "").trim();
@@ -352,7 +352,6 @@
       setTimeout(() => appBox.classList.remove("flash"), 240);
     }
 
-    // Переключение вкладок
     function switchTab(tab) {
       activeTab = tab;
       document.getElementById("tabCatalogBtn").classList.toggle("active", tab === "catalog");
@@ -364,17 +363,13 @@
       renderAll();
     }
 
-    // Поиск дополнений в справочнике норм и существующем каталоге
     function enrichFields(item) {
       const combined = `${item.name || ""} ${item.dim || ""} ${item.norm || ""} ${item.mat || ""} ${item.pesa || ""} ${item.bossard || ""}`;
-
-      // Ищем совпадение в уже сохранённом каталоге
       const existing = catalog.find(c =>
         (item.code && c.code === item.code) ||
         (item.pesa && c.pesa && c.pesa === item.pesa) ||
         (item.bossard && c.bossard && c.bossard === item.bossard)
       );
-
       if (existing) {
         if (!item.name && existing.name) item.name = existing.name;
         if (!item.dim && existing.dim) item.dim = existing.dim;
@@ -383,56 +378,34 @@
         if (!item.pesa && existing.pesa) item.pesa = existing.pesa;
         if (!item.bossard && existing.bossard) item.bossard = existing.bossard;
       }
-
-      // Если название всё ещё пустое — пробуем подобрать по норме (DIN/ISO) или размеру (M6x...)
       if (!item.name) {
         for (const h of NORM_HINTS) {
-          if (h.re.test(combined)) {
-            item.name = h.name;
-            break;
-          }
+          if (h.re.test(combined)) { item.name = h.name; break; }
         }
       }
-      if (!item.name && /\bM\d+\s*x\s*\d+/i.test(combined)) {
-        item.name = "Śruba / Wkręt";
-      }
-      if (!item.name && /\b(A2|A4|8\.8|10\.9)\b/i.test(combined)) {
-        item.name = "Element złączny";
-      }
+      if (!item.name && /\bM\d+\s*x\s*\d+/i.test(combined)) item.name = "Śruba / Wkręt";
+      if (!item.name && /\b(A2|A4|8\.8|10\.9)\b/i.test(combined)) item.name = "Element złączny";
       return item;
     }
 
-    // Парсер этикетки Bossard (как на фото)
     function parseLabelText(rawText) {
       const lines = (rawText || "").replace(/\r/g, "").split("\n").map(l => l.trim()).filter(Boolean);
       const full = lines.join(" | ");
-
-      const pesaMatch = full.match(/\b\d{4}-\d{4}-\d{3}-\d{3,4}\b/);
-      const pesa = pesaMatch ? pesaMatch[0] : "";
-
-      const codeMatch = full.match(/\b92\d{14,20}\b/) || full.match(/\b\d{15,22}\b/);
-      const code = codeMatch ? codeMatch[0] : "";
-
-      const normMatch = full.match(/\b(?:DIN|ISO|PN-EN|PN)\s*[-]?\s*\d{2,5}(?:\s*[-/]\s*\d+)?\b/i);
-      const norm = normMatch ? normMatch[0].toUpperCase().replace(/\s+/g, " ") : "";
-
-      const matMatch = full.match(/\b(?:A2|A4|8\.8|10\.9|12\.9)(?:\s*\d+)?\b/i);
-      const mat = matMatch ? matMatch[0].toUpperCase() : "";
-
-      const qtyMatch = full.match(/\b(\d+\s*szt\.?)\b/i);
-      const qty = qtyMatch ? qtyMatch[1] : "";
-
-      const batchMatch = full.match(/\bXL\d{3,8}\b/i);
-      const batch = batchMatch ? batchMatch[0].toUpperCase() : "";
-
+      const pesa = (full.match(/\b\d{4}-\d{4}-\d{3}-\d{3,4}\b/) || [""])[0];
+      const code = (full.match(/\b92\d{14,20}\b/) || full.match(/\b\d{15,22}\b/) || [""])[0];
+      const normM = full.match(/\b(?:DIN|ISO|PN-EN|PN)\s*[-]?\s*\d{2,5}(?:\s*[-/]\s*\d+)?\b/i);
+      const norm = normM ? normM[0].toUpperCase().replace(/\s+/g, " ") : "";
+      const matM = full.match(/\b(?:A2|A4|8\.8|10\.9|12\.9)(?:\s*\d+)?\b/i);
+      const mat = matM ? matM[0].toUpperCase() : "";
+      const qtyM = full.match(/\b(\d+\s*szt\.?)\b/i);
+      const qty = qtyM ? qtyM[1] : "";
+      const batchM = full.match(/\bXL\d{3,8}\b/i);
+      const batch = batchM ? batchM[0].toUpperCase() : "";
       const all8 = full.match(/\b\d{8}\b/g) || [];
       const bossard = all8.find(x => !x.startsWith("0008") && x !== code) || "";
+      const dimM = full.match(/\b[A-Z]?\s*\d+(?:[.,]\d+)?\s*(?:\([^)]+\)|x\s*\d+(?:[.,]\d+)?)\b/i);
+      const dim = dimM ? dimM[0].trim() : "";
 
-      // Размер типа A 6.4 (M6) или M 6x20
-      const dimMatch = full.match(/\b[A-Z]?\s*\d+(?:[.,]\d+)?\s*(?:\([^)]+\)|x\s*\d+(?:[.,]\d+)?)\b/i);
-      const dim = dimMatch ? dimMatch[0].trim() : "";
-
-      // Название (например "Podkładka powiększana")
       let name = "";
       for (const l of lines) {
         if (/bossard|pesa|bydgoszcz|pml|szt/i.test(l)) continue;
@@ -444,7 +417,6 @@
           break;
         }
       }
-
       return enrichFields({ code, pesa, name, dim, norm, mat, bossard, qty, batch });
     }
 
@@ -462,7 +434,7 @@
 
     function readCatalogForm() {
       const hintType = document.getElementById("catTypeHint").value;
-      const item = {
+      return enrichFields({
         code: document.getElementById("catBarcode").value.trim(),
         pesa: document.getElementById("catPesa").value.trim(),
         name: document.getElementById("catName").value.trim() || hintType,
@@ -472,8 +444,7 @@
         bossard: document.getElementById("catBossard").value.trim(),
         qty: document.getElementById("catQty").value.trim(),
         batch: document.getElementById("catBatch").value.trim()
-      };
-      return enrichFields(item);
+      });
     }
 
     function saveCatalogItem() {
@@ -483,16 +454,11 @@
         setStatus("Wpisz lub zeskanuj przynajmniej kod kreskowy, indeks PESA lub nazwę.", true);
         return;
       }
-
       const idx = catalog.findIndex(c =>
-        (item.code && c.code === item.code) ||
-        (!item.code && item.pesa && c.pesa === item.pesa)
+        (item.code && c.code === item.code) || (!item.code && item.pesa && c.pesa === item.pesa)
       );
-      if (idx >= 0) {
-        catalog[idx] = { ...catalog[idx], ...item };
-      } else {
-        catalog.push(item);
-      }
+      if (idx >= 0) catalog[idx] = { ...catalog[idx], ...item };
+      else catalog.push(item);
       saveAll();
       beep();
       flashScreen();
@@ -505,7 +471,6 @@
       if (!shelf) return;
       const clean = String(code || "").trim();
       if (!clean) return;
-
       const now = Date.now();
       if (clean !== "0" && clean === lastScanCode && now - lastScanTime < 1200) return;
       lastScanCode = clean;
@@ -533,7 +498,6 @@
       btnOcr.disabled = true;
       btnOcr.textContent = "⏳ OCR...";
       setStatus("Rozpoznawanie etykiety...");
-
       try {
         const vw = videoEl.videoWidth || 1280;
         const vh = videoEl.videoHeight || 720;
@@ -541,7 +505,6 @@
         const sy = Math.floor(vh * 0.10);
         const sw = Math.floor(vw * 0.88);
         const sh = Math.floor(vh * 0.76);
-
         canvasEl.width = sw;
         canvasEl.height = sh;
         canvasEl.getContext("2d").drawImage(videoEl, sx, sy, sw, sh, 0, 0, sw, sh);
@@ -554,11 +517,9 @@
             if (res.length > 0 && res[0].rawValue) barCode = res[0].rawValue;
           } catch (_) {}
         }
-
         const ocrRes = await Tesseract.recognize(canvasEl, "pol+eng");
         const parsed = parseLabelText(ocrRes.data.text);
         if (barCode) parsed.code = barCode;
-
         fillCatalogForm(parsed);
         beep();
         flashScreen();
@@ -572,61 +533,100 @@
       }
     }
 
-    async function startCamera() {
+    function runDetectionLoop() {
+      if ("BarcodeDetector" in window) {
+        const detector = new window.BarcodeDetector({
+          formats: ["code_128", "code_39", "ean_13", "ean_8", "qr_code", "data_matrix"]
+        });
+        const loop = async () => {
+          if (!stream) return;
+          if (!ocrBusy) {
+            try {
+              const res = await detector.detect(videoEl);
+              if (res.length > 0 && res[0].rawValue) {
+                const val = res[0].rawValue;
+                if (activeTab === "catalog") {
+                  document.getElementById("catBarcode").value = val;
+                  const found = catalog.find(c => c.code === val);
+                  if (found) fillCatalogForm(found);
+                  beep();
+                  setStatus("Odczytano kod do katalogu: " + val);
+                } else {
+                  addInventoryScan(val);
+                }
+              }
+            } catch (_) {}
+          }
+          rafId = requestAnimationFrame(loop);
+        };
+        rafId = requestAnimationFrame(loop);
+      } else if (window.ZXing) {
+        zxingReader = new window.ZXing.BrowserMultiFormatReader();
+        zxingReader.decodeFromVideoElement(videoEl, (result) => {
+          if (!ocrBusy && result && result.getText()) {
+            const val = result.getText();
+            if (activeTab === "catalog") document.getElementById("catBarcode").value = val;
+            else addInventoryScan(val);
+          }
+        });
+      }
+    }
+
+    async function openCameraStream(deviceId = null) {
+      stopCamera();
+      const constraints = deviceId
+        ? { video: { deviceId: { exact: deviceId } }, audio: false }
+        : { video: { facingMode: { ideal: "environment" } }, audio: false };
+
+      stream = await navigator.mediaDevices.getUserMedia(constraints);
+      videoEl.srcObject = stream;
+      camWrap.style.display = "block";
+      if (activeTab === "catalog") btnOcr.style.display = "inline-block";
+      await videoEl.play();
+    }
+
+    // Автоматический подбор камеры со вспышкой (важно для Samsung S24 Ultra с 4 камерами)
+    async function startCamera(forcedDeviceId = null) {
       if (!requireWorkshop()) return;
       if (activeTab === "inventory" && !requireShelf()) return;
 
-      stopCamera();
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" } },
-          audio: false
-        });
-        videoEl.srcObject = stream;
-        camWrap.style.display = "block";
-        if (activeTab === "catalog") btnOcr.style.display = "inline-block";
-        await videoEl.play();
-        setStatus("Kamera włączona.");
+        await openCameraStream(forcedDeviceId);
 
-        if ("BarcodeDetector" in window) {
-          const detector = new window.BarcodeDetector({
-            formats: ["code_128", "code_39", "ean_13", "ean_8", "qr_code", "data_matrix"]
-          });
-          const loop = async () => {
-            if (!stream) return;
-            if (!ocrBusy) {
+        if (!forcedDeviceId && navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          backCameras = devices.filter(d => d.kind === "videoinput" && !/front|przedni/i.test(d.label));
+          if (backCameras.length > 1) {
+            btnSwitchCam.style.display = "inline-block";
+          }
+
+          const currentTrack = stream.getVideoTracks()[0];
+          const caps = currentTrack.getCapabilities ? currentTrack.getCapabilities() : {};
+          // Если у текущей камеры нет torch (например, открылся ширик 0.6x), перебираем тыльные камеры и ищем основной 1x с torch: true
+          if (!caps.torch && backCameras.length > 1) {
+            for (let i = 0; i < backCameras.length; i++) {
+              const dev = backCameras[i];
+              if (currentTrack.getSettings().deviceId === dev.deviceId) continue;
               try {
-                const res = await detector.detect(videoEl);
-                if (res.length > 0 && res[0].rawValue) {
-                  const val = res[0].rawValue;
-                  if (activeTab === "catalog") {
-                    document.getElementById("catBarcode").value = val;
-                    const found = catalog.find(c => c.code === val);
-                    if (found) fillCatalogForm(found);
-                    beep();
-                    setStatus("Odczytano kod do katalogu: " + val);
-                  } else {
-                    addInventoryScan(val);
-                  }
+                await openCameraStream(dev.deviceId);
+                const t = stream.getVideoTracks()[0];
+                const c = t.getCapabilities ? t.getCapabilities() : {};
+                if (c.torch) {
+                  currentCamIdx = i;
+                  break;
                 }
               } catch (_) {}
             }
-            rafId = requestAnimationFrame(loop);
-          };
-          rafId = requestAnimationFrame(loop);
-        } else if (window.ZXing) {
-          zxingReader = new window.ZXing.BrowserMultiFormatReader();
-          zxingReader.decodeFromVideoElement(videoEl, (result) => {
-            if (!ocrBusy && result && result.getText()) {
-              const val = result.getText();
-              if (activeTab === "catalog") {
-                document.getElementById("catBarcode").value = val;
-              } else {
-                addInventoryScan(val);
-              }
-            }
-          });
+          }
         }
+
+        const activeTrack = stream.getVideoTracks()[0];
+        const finalCaps = activeTrack.getCapabilities ? activeTrack.getCapabilities() : {};
+        btnSwitchCam.textContent = `Obiektyw (${currentCamIdx + 1}/${Math.max(1, backCameras.length)})`;
+        setStatus(finalCaps.torch
+          ? "Kamera główna włączona (latarka gotowa)."
+          : "Kamera włączona (spróbuj przycisk Obiektyw, jeśli brak latarki).");
+        runDetectionLoop();
       } catch (err) {
         setStatus("Błąd kamery: " + err.message, true);
       }
@@ -663,23 +663,8 @@
         torchOn = target;
         btnTorch.classList.toggle("btn-torch-on", torchOn);
         setStatus(torchOn ? "Latarka włączona." : "Latarka wyłączona.");
-      } catch (_) {
-        try {
-          if (typeof ImageCapture !== "undefined") {
-            const ic = new ImageCapture(track);
-            const caps = await ic.getPhotoCapabilities();
-            if (caps && caps.fillLightMode && caps.fillLightMode.includes("torch")) {
-              await ic.setOptions({ fillLightMode: target ? "torch" : "off" });
-              torchOn = target;
-              btnTorch.classList.toggle("btn-torch-on", torchOn);
-              setStatus(torchOn ? "Latarka włączona." : "Latarka wyłączona.");
-              return;
-            }
-          }
-          setStatus("Przeglądarka/telefon blokuje sterowanie latarką z WWW — użyj latarki w Androidzie.", true);
-        } catch (err) {
-          setStatus("Latarka niedostępna: " + err.message, true);
-        }
+      } catch (err) {
+        setStatus("Ten obiektyw nie obsługuje latarki — kliknij «Obiektyw» obok.", true);
       }
     }
 
@@ -788,26 +773,24 @@
       }
     }
 
-    workshopEl.addEventListener("input", () => {
-      workshopEl.classList.remove("invalid");
-      saveAll();
-    });
-    shelfEl.addEventListener("input", () => {
-      shelfEl.classList.remove("invalid");
-      saveAll();
-    });
+    workshopEl.addEventListener("input", () => { workshopEl.classList.remove("invalid"); saveAll(); });
+    shelfEl.addEventListener("input", () => { shelfEl.classList.remove("invalid"); saveAll(); });
 
     document.getElementById("tabCatalogBtn").addEventListener("click", () => switchTab("catalog"));
     document.getElementById("tabInvBtn").addEventListener("click", () => switchTab("inventory"));
-    document.getElementById("btnStart").addEventListener("click", startCamera);
+    document.getElementById("btnStart").addEventListener("click", () => startCamera());
     document.getElementById("btnStop").addEventListener("click", stopCamera);
     btnTorch.addEventListener("click", toggleTorch);
+    btnSwitchCam.addEventListener("click", () => {
+      if (backCameras.length < 2) return;
+      currentCamIdx = (currentCamIdx + 1) % backCameras.length;
+      startCamera(backCameras[currentCamIdx].deviceId);
+    });
     btnOcr.addEventListener("click", scanWithOCR);
 
     document.getElementById("btnSaveCatalog").addEventListener("click", saveCatalogItem);
     document.getElementById("btnEnrichFromDb").addEventListener("click", () => {
-      const updated = enrichFields(readCatalogForm());
-      fillCatalogForm(updated);
+      fillCatalogForm(enrichFields(readCatalogForm()));
       setStatus("Uzupełniono dane z norm i katalogu.");
     });
     document.getElementById("btnClearForm").addEventListener("click", () => {
@@ -823,33 +806,18 @@
       if (e.target.files && e.target.files[0]) importCsv(e.target.files[0]);
     });
     document.getElementById("btnClearCatalog").addEventListener("click", () => {
-      if (confirm("Wyczyścić cały katalog?")) {
-        catalog = [];
-        saveAll();
-        renderAll();
-      }
+      if (confirm("Wyczyścić cały katalog?")) { catalog = []; saveAll(); renderAll(); }
     });
 
     document.getElementById("btnEmpty").addEventListener("click", () => addInventoryScan("0"));
     document.getElementById("btnAddManual").addEventListener("click", () => {
       const inp = document.getElementById("manualCode");
-      if (inp.value.trim()) {
-        addInventoryScan(inp.value.trim());
-        inp.value = "";
-      }
+      if (inp.value.trim()) { addInventoryScan(inp.value.trim()); inp.value = ""; }
     });
     document.getElementById("btnExportInvCsv").addEventListener("click", exportInventoryCsv);
-    document.getElementById("btnUndo").addEventListener("click", () => {
-      inventory.pop();
-      saveAll();
-      renderAll();
-    });
+    document.getElementById("btnUndo").addEventListener("click", () => { inventory.pop(); saveAll(); renderAll(); });
     document.getElementById("btnClearInv").addEventListener("click", () => {
-      if (confirm("Wyczyścić wszystkie skany inwentaryzacji?")) {
-        inventory = [];
-        saveAll();
-        renderAll();
-      }
+      if (confirm("Wyczyścić wszystkie skany inwentaryzacji?")) { inventory = []; saveAll(); renderAll(); }
     });
 
     switchTab("catalog");
