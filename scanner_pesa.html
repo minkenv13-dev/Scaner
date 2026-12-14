@@ -3,156 +3,330 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PESA Skaner Etykiet → CSV</title>
+  <title>PESA — Katalog i Inwentaryzacja</title>
   <script src="https://unpkg.com/@zxing/library@0.21.2/umd/index.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin: 0; padding: 12px; background: #111418; color: #f3f4f6; }
-    .box { max-width: 680px; margin: 0 auto; background: #1b2028; border-radius: 12px; padding: 14px; }
-    h1 { margin: 0 0 12px; font-size: 18px; }
-    label { display: block; font-size: 12px; color: #9ca3af; margin-bottom: 4px; }
-    input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 2px solid #374151; background: #111418; color: #fff; font-size: 16px; margin-bottom: 10px; }
-    input.invalid { border-color: #ef4444 !important; background: #2a1215; }
-    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-    button { padding: 11px 14px; border-radius: 8px; border: 0; font-weight: 600; font-size: 14px; cursor: pointer; }
+    body { margin: 0; padding: 10px; background: #0f1318; color: #f3f4f6; }
+    .box { max-width: 760px; margin: 0 auto; background: #181e26; border-radius: 12px; padding: 14px; border: 1px solid #26303d; }
+    h1 { margin: 0 0 10px; font-size: 18px; }
+    h2 { margin: 14px 0 8px; font-size: 15px; color: #e5e7eb; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .tab-btn { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid #334155; background: #11161d; color: #9ca3af; font-weight: 700; cursor: pointer; }
+    .tab-btn.active { background: #2563eb; color: #fff; border-color: #3b82f6; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    @media (max-width: 560px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+    label { display: block; font-size: 11px; color: #9ca3af; margin-bottom: 3px; }
+    input, select { width: 100%; padding: 9px 10px; border-radius: 8px; border: 2px solid #334155; background: #10151c; color: #fff; font-size: 14px; margin-bottom: 8px; }
+    input.invalid { border-color: #ef4444 !important; background: #2b1215; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    button { padding: 10px 12px; border-radius: 8px; border: 0; font-weight: 600; font-size: 13px; cursor: pointer; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-primary { background: #2563eb; color: #fff; }
-    .btn-ocr { background: #7c3aed; color: #fff; flex: 1; font-size: 15px; }
+    .btn-ocr { background: #7c3aed; color: #fff; flex: 1; }
     .btn-warn { background: #d97706; color: #fff; }
     .btn-success { background: #16a34a; color: #fff; }
     .btn-danger { background: #dc2626; color: #fff; }
-    .btn-sec { background: #374151; color: #f3f4f6; }
-    .btn-torch-on { background: #eab308 !important; color: #111418 !important; }
-    .cam-wrap { position: relative; display: none; margin-bottom: 10px; border-radius: 10px; overflow: hidden; background: #000; }
-    video { width: 100%; max-height: 320px; object-fit: cover; display: block; }
+    .btn-sec { background: #334155; color: #f3f4f6; }
+    .btn-torch-on { background: #eab308 !important; color: #111827 !important; }
+    .cam-wrap { position: relative; display: none; margin-bottom: 8px; border-radius: 10px; overflow: hidden; background: #000; }
+    video { width: 100%; max-height: 300px; object-fit: cover; display: block; }
     .guide-frame {
-      position: absolute; top: 14%; left: 10%; width: 80%; height: 72%;
-      border: 2px dashed rgba(250, 204, 21, 0.85); border-radius: 8px;
+      position: absolute; top: 10%; left: 6%; width: 88%; height: 76%;
+      border: 2px dashed rgba(250, 204, 21, 0.9); border-radius: 8px;
       pointer-events: none; box-shadow: 0 0 0 9999px rgba(0,0,0,0.35);
     }
     .guide-label {
       position: absolute; top: -22px; left: 6px; font-size: 11px;
-      background: rgba(0,0,0,0.7); color: #facc15; padding: 2px 6px; border-radius: 4px;
+      background: rgba(0,0,0,0.75); color: #facc15; padding: 2px 6px; border-radius: 4px;
     }
-    .status { padding: 9px 11px; border-radius: 8px; background: #262d38; font-size: 13px; margin-bottom: 10px; line-height: 1.4; }
+    .status { padding: 9px 11px; border-radius: 8px; background: #232c38; font-size: 13px; margin-bottom: 10px; line-height: 1.4; }
     .status.err { background: #451a1a; color: #fca5a5; }
     .flash { background: #14532d !important; transition: background 0.25s; }
-    table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
-    th, td { border-bottom: 1px solid #2d3542; padding: 6px 6px; text-align: left; vertical-align: top; }
-    th { color: #9ca3af; position: sticky; top: 0; background: #14181f; }
-    .list-wrap { max-height: 260px; overflow-y: auto; border: 1px solid #2d3542; border-radius: 8px; padding: 0 6px 6px; background: #14181f; }
-    .sub { color: #9ca3af; font-size: 11px; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card { background: #12171f; border: 1px solid #26303d; border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+    @media (max-width: 560px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+    .kpi { background: #10151c; border: 1px solid #26303d; border-radius: 8px; padding: 8px; text-align: center; }
+    .kpi .v { font-size: 18px; font-weight: 700; color: #60a5fa; }
+    .kpi .l { font-size: 11px; color: #9ca3af; }
+    .table-wrap { max-height: 250px; overflow: auto; border: 1px solid #26303d; border-radius: 8px; background: #10151c; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { border-bottom: 1px solid #1f2937; padding: 6px; text-align: left; vertical-align: top; }
+    th { color: #9ca3af; position: sticky; top: 0; background: #151c26; }
+    .badge-ok { color: #4ade80; font-weight: 600; }
+    .badge-miss { color: #fbbf24; font-weight: 600; }
   </style>
 </head>
 <body>
   <div class="box" id="appBox">
-    <h1>Skaner etykiet → CSV</h1>
+    <h1>PESA — Katalog i Inwentaryzacja</h1>
 
-    <label for="workshop">Wydział / Hala (nazwa pliku CSV)</label>
-    <input id="workshop" type="text" placeholder="Np. Obreczarnia" />
+    <!-- 1. Цех обязателен всегда -->
+    <div class="grid2">
+      <div>
+        <label for="workshop">1. Wydział / Hala (OBOWIĄZKOWE)</label>
+        <input id="workshop" type="text" placeholder="Np. Obreczarnia" />
+      </div>
+      <div id="shelfBox">
+        <label for="shelf">2. Regał / Półka (OBOWIĄZKOWE)</label>
+        <input id="shelf" type="text" placeholder="Np. #R1P0" />
+      </div>
+    </div>
 
-    <label for="shelf">Regał / Półka (wymagane przed skanowaniem)</label>
-    <input id="shelf" type="text" placeholder="Np. #R1P0" />
+    <div class="tabs">
+      <button class="tab-btn active" id="tabCatalogBtn" data-tab="catalog">1. Katalog artykułów (OCR)</button>
+      <button class="tab-btn" id="tabInvBtn" data-tab="inventory">2. Inwentaryzacja / Półki</button>
+    </div>
 
+    <!-- Общая камера для обеих вкладок -->
     <div class="row">
       <button class="btn-primary" id="btnStart">Włącz kamerę</button>
       <button class="btn-sec" id="btnStop">Stop</button>
       <button class="btn-sec" id="btnTorch">Latarka</button>
-      <button class="btn-warn" id="btnEmpty">Pusta półka (0)</button>
+      <button class="btn-ocr" id="btnOcr" style="display:none;">📷 Skanuj etykietę (OCR + Kod)</button>
     </div>
 
     <div class="cam-wrap" id="camWrap">
       <video id="video" playsinline muted></video>
-      <div class="guide-frame"><span class="guide-label">Umieść etykietę w ramce</span></div>
+      <div class="guide-frame"><span class="guide-label">Etykieta w ramce (bez dolnego rogu)</span></div>
     </div>
 
-    <div class="row" id="ocrRow" style="display:none;">
-      <button class="btn-ocr" id="btnOcr">📷 Skanuj całą etykietę (OCR + Kod)</button>
+    <div class="status" id="status">Wpisz Wydział / Halę, aby rozpocząć.</div>
+
+    <!-- ВКЛАДКА 1: КАТАЛОГ АРТИКУЛОВ -->
+    <div class="panel active" id="panel-catalog">
+      <div class="card">
+        <h2>Dane pozycji do katalogu (auto-uzupełnianie z OCR / normy / bazy)</h2>
+        <div class="grid2">
+          <div>
+            <label for="catBarcode">Kod kreskowy (Barcode)</label>
+            <input id="catBarcode" type="text" placeholder="Np. 923006000000000126560" />
+          </div>
+          <div>
+            <label for="catPesa">Indeks PESA</label>
+            <input id="catPesa" type="text" placeholder="Np. 9115-5000-000-447" />
+          </div>
+        </div>
+
+        <div class="grid2">
+          <div>
+            <label for="catName">Nazwa (np. Podkładka powiększana)</label>
+            <input id="catName" type="text" placeholder="Wpisz lub dobierz z normy/katalogu" />
+          </div>
+          <div>
+            <label for="catTypeHint">Szybki wybór typu (gdy brak na etykiecie)</label>
+            <select id="catTypeHint">
+              <option value="">— Wybierz typ jeśli brak nazwy —</option>
+              <option value="Podkładka">Podkładka</option>
+              <option value="Podkładka powiększana">Podkładka powiększana</option>
+              <option value="Podkładka sprężysta">Podkładka sprężysta</option>
+              <option value="Nakrętka">Nakrętka</option>
+              <option value="Nakrętka samozabezpieczająca">Nakrętka samozabezpieczająca</option>
+              <option value="Śruba">Śruba</option>
+              <option value="Wkręt">Wkręt</option>
+              <option value="Nit / Kołek / Zawleczka">Nit / Kołek / Zawleczka</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid3">
+          <div>
+            <label for="catDim">Wymiar (np. A 6.4 (M6))</label>
+            <input id="catDim" type="text" placeholder="Np. A 6.4 (M6)" />
+          </div>
+          <div>
+            <label for="catNorm">Norma (np. DIN 9021)</label>
+            <input id="catNorm" type="text" placeholder="Np. DIN 9021" />
+          </div>
+          <div>
+            <label for="catMat">Materiał / Klasa (np. A2 10)</label>
+            <input id="catMat" type="text" placeholder="Np. A2 10" />
+          </div>
+        </div>
+
+        <div class="grid3">
+          <div>
+            <label for="catBossard">Indeks Bossard</label>
+            <input id="catBossard" type="text" placeholder="Np. 11180100" />
+          </div>
+          <div>
+            <label for="catQty">Ilość (np. 6000 szt)</label>
+            <input id="catQty" type="text" placeholder="Np. 6000 szt" />
+          </div>
+          <div>
+            <label for="catBatch">Partia / Uwagi</label>
+            <input id="catBatch" type="text" placeholder="Np. XL43121" />
+          </div>
+        </div>
+
+        <div class="row">
+          <button class="btn-success" id="btnSaveCatalog">Zapisz do katalogu</button>
+          <button class="btn-sec" id="btnEnrichFromDb">Szukaj po normie / bazie</button>
+          <button class="btn-sec" id="btnClearForm">Wyczyść pola</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Baza katalogu (<span id="catCount">0</span> pozycji)</h2>
+        <div class="row">
+          <button class="btn-success" id="btnExportCatalogCsv">Pobierz CSV katalogu</button>
+          <button class="btn-sec" id="btnImportCsvTrigger">Wczytaj CSV do bazy</button>
+          <input id="csvFileInput" type="file" accept=".csv,.txt" style="display:none;" />
+          <button class="btn-danger" id="btnClearCatalog">Wyczyść katalog</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Kod kreskowy</th>
+                <th>Indeks PESA</th>
+                <th>Nazwa</th>
+                <th>Wymiar / Norma / Mat.</th>
+                <th>Bossard / Ilość</th>
+              </tr>
+            </thead>
+            <tbody id="catTbody"></tbody>
+          </table>
+        </div>
+      </div>
     </div>
 
-    <label for="manualCode">Ręczne wpisanie kodu kreskowego</label>
-    <div class="row">
-      <input id="manualCode" type="text" placeholder="Wpisz kod i kliknij Dodaj" style="flex:1; margin-bottom:0;" />
-      <button class="btn-sec" id="btnAddManual">Dodaj</button>
-    </div>
+    <!-- ВКЛАДКА 2: ИНВЕНТАРИЗАЦИЯ / ПОЛКИ -->
+    <div class="panel" id="panel-inventory">
+      <div class="row">
+        <button class="btn-warn" id="btnEmpty">Pusta półka (0)</button>
+        <input id="manualCode" type="text" placeholder="Ręczny kod kreskowy" style="flex:1; min-width:160px; margin-bottom:0;" />
+        <button class="btn-sec" id="btnAddManual">Dodaj</button>
+      </div>
 
-    <div class="status" id="status">Gotowy do pracy. | Zapisanych: <span id="count">0</span></div>
+      <div class="kpis">
+        <div class="kpi"><div class="v" id="kpiTotal">0</div><div class="l">Wszystkich skanów</div></div>
+        <div class="kpi"><div class="v" id="kpiShelves">0</div><div class="l">Półek (#)</div></div>
+        <div class="kpi"><div class="v" id="kpiEmpty">0</div><div class="l">Pustych (0)</div></div>
+        <div class="kpi"><div class="v" id="kpiMatched">0</div><div class="l">Z katalogu</div></div>
+      </div>
 
-    <div class="row">
-      <button class="btn-success" id="btnCsv">Pobierz CSV</button>
-      <button class="btn-sec" id="btnUndo">Cofnij ostatni</button>
-      <button class="btn-danger" id="btnClear">Wyczyść wszystko</button>
-    </div>
-
-    <div class="list-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>Półka</th>
-            <th>Kod / Indeks PESA</th>
-            <th>Wymiar / Bossard / Ilość</th>
-          </tr>
-        </thead>
-        <tbody id="tbody"></tbody>
-      </table>
+      <div class="card">
+        <h2>Raport online (podgląd na żywo)</h2>
+        <div class="row">
+          <button class="btn-success" id="btnExportInvCsv">Pobierz CSV inwentaryzacji</button>
+          <button class="btn-sec" id="btnUndo">Cofnij ostatni</button>
+          <button class="btn-danger" id="btnClearInv">Wyczyść skany</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Półka</th>
+                <th>Kod kreskowy</th>
+                <th>Katalog (Nazwa / PESA / Wymiar)</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="invTbody"></tbody>
+          </table>
+        </div>
+      </div>
     </div>
   </div>
 
   <canvas id="snapCanvas" style="display:none;"></canvas>
 
   <script>
-    const STORAGE_KEY = "pesa_scan_records_v2";
-    const META_KEY = "pesa_scan_meta_v2";
+    const CAT_KEY = "pesa_catalog_v3";
+    const INV_KEY = "pesa_inventory_v3";
+    const META_KEY = "pesa_meta_v3";
+
+    // Справочник типовых норм DIN / ISO / PN для подсказки названия, если на этикетке его нет
+    const NORM_HINTS = [
+      { re: /\bDIN\s*9021\b/i, name: "Podkładka powiększana" },
+      { re: /\bDIN\s*125\b|\bDIN\s*433\b|\bDIN\s*6916\b/i, name: "Podkładka okrągła" },
+      { re: /\bDIN\s*127\b|\bDIN\s*7980\b/i, name: "Podkładka sprężysta" },
+      { re: /\bDIN\s*6798\b|\bW-?LOCK\b/i, name: "Podkładka ząbkowana / W-LOCK" },
+      { re: /\bDIN\s*985\b|\bDIN\s*982\b|\bISO\s*7040\b|\bISO\s*10511\b/i, name: "Nakrętka samozabezpieczająca" },
+      { re: /\bDIN\s*934\b|\bDIN\s*439\b|\bISO\s*4032\b/i, name: "Nakrętka sześciokątna" },
+      { re: /\bDIN\s*912\b|\bDIN\s*6912\b|\bDIN\s*7984\b|\bISO\s*4762\b/i, name: "Śruba imbusowa" },
+      { re: /\bDIN\s*7991\b|\bISO\s*10642\b/i, name: "Śruba imbusowa stożkowa" },
+      { re: /\bDIN\s*933\b|\bDIN\s*931\b|\bISO\s*4017\b|\bISO\s*4014\b/i, name: "Śruba sześciokątna" },
+      { re: /\bDIN\s*7981\b|\bDIN\s*7982\b|\bDIN\s*7504\b/i, name: "Wkręt" }
+    ];
+
+    let catalog = JSON.parse(localStorage.getItem(CAT_KEY) || "[]");
+    let inventory = JSON.parse(localStorage.getItem(INV_KEY) || "[]");
+    const meta = JSON.parse(localStorage.getItem(META_KEY) || "{}");
 
     const workshopEl = document.getElementById("workshop");
     const shelfEl = document.getElementById("shelf");
-    const videoEl = document.getElementById("video");
-    const camWrap = document.getElementById("camWrap");
-    const ocrRow = document.getElementById("ocrRow");
+    const shelfBox = document.getElementById("shelfBox");
     const statusEl = document.getElementById("status");
-    const tbodyEl = document.getElementById("tbody");
-    const appBox = document.getElementById("appBox");
+    const camWrap = document.getElementById("camWrap");
+    const videoEl = document.getElementById("video");
     const btnTorch = document.getElementById("btnTorch");
     const btnOcr = document.getElementById("btnOcr");
     const canvasEl = document.getElementById("snapCanvas");
 
-    let records = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-    const meta = JSON.parse(localStorage.getItem(META_KEY) || "{}");
     workshopEl.value = meta.workshop || "";
     shelfEl.value = meta.shelf || "";
 
+    let activeTab = "catalog";
     let stream = null;
     let rafId = null;
     let zxingReader = null;
-    let lastCode = "";
-    let lastTime = 0;
+    let lastScanCode = "";
+    let lastScanTime = 0;
     let torchOn = false;
     let ocrBusy = false;
 
-    function saveMeta() {
+    function saveAll() {
+      localStorage.setItem(CAT_KEY, JSON.stringify(catalog));
+      localStorage.setItem(INV_KEY, JSON.stringify(inventory));
       localStorage.setItem(META_KEY, JSON.stringify({
         workshop: workshopEl.value.trim(),
         shelf: shelfEl.value.trim()
       }));
     }
 
-    // Проверка, введена ли полка (пусто или просто "#" -> запрет)
-    function getValidShelf() {
+    function setStatus(msg, isErr = false) {
+      statusEl.classList.toggle("err", isErr);
+      statusEl.textContent = msg;
+    }
+
+    // 1. Проверка цеха (обязателен всегда)
+    function requireWorkshop() {
+      const ws = (workshopEl.value || "").trim();
+      if (!ws) {
+        workshopEl.classList.add("invalid");
+        workshopEl.focus();
+        setStatus("BŁĄD (Krok 1): Najpierw wpisz Wydział / Halę!", true);
+        if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+        return null;
+      }
+      workshopEl.classList.remove("invalid");
+      return ws;
+    }
+
+    // 2. Проверка полки (обязательна для инвентаризации)
+    function requireShelf() {
+      if (!requireWorkshop()) return null;
       const raw = (shelfEl.value || "").trim();
-      const stripped = raw.replace(/^#+/, "").trim();
-      if (!stripped) {
+      const clean = raw.replace(/^#+/, "").trim();
+      if (!clean) {
         shelfEl.classList.add("invalid");
         shelfEl.focus();
-        setStatus("BŁĄD: Najpierw wpisz numer regału / półki!", true);
+        setStatus("BŁĄD (Krok 2): Najpierw wpisz Regał / Półkę (np. #R1P0)!", true);
         if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
         return null;
       }
       shelfEl.classList.remove("invalid");
-      const formatted = "#" + stripped;
+      const formatted = "#" + clean;
       if (shelfEl.value !== formatted) {
         shelfEl.value = formatted;
-        saveMeta();
+        saveAll();
       }
       return formatted;
     }
@@ -173,188 +347,283 @@
       if (navigator.vibrate) navigator.vibrate(90);
     }
 
-    function setStatus(msg, isError = false) {
-      statusEl.classList.toggle("err", isError);
-      statusEl.innerHTML = `${msg} | Zapisanych: <span id="count">${records.length}</span>`;
-    }
-
-    function addRecord(payload, skipDebounce = false) {
-      const shelf = getValidShelf();
-      if (!shelf) return false;
-
-      const cleanCode = String(payload.code || "").trim();
-      if (!cleanCode && !payload.pesa) return false;
-
-      const now = Date.now();
-      if (!skipDebounce && cleanCode && cleanCode === lastCode && now - lastTime < 1300) {
-        return false;
-      }
-      lastCode = cleanCode;
-      lastTime = now;
-
-      records.push({
-        shelf,
-        code: cleanCode,
-        pesa: payload.pesa || "",
-        dim: payload.dim || "",
-        bossard: payload.bossard || "",
-        qty: payload.qty || "",
-        raw: payload.raw || ""
-      });
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
-      beep();
+    function flashScreen() {
       appBox.classList.add("flash");
-      setTimeout(() => appBox.classList.remove("flash"), 250);
-      render();
-      setStatus(`Zapisano: ${shelf} → ${cleanCode || payload.pesa}`);
-      return true;
+      setTimeout(() => appBox.classList.remove("flash"), 240);
     }
 
-    function render() {
-      tbodyEl.innerHTML = "";
-      for (let i = records.length - 1; i >= 0; i--) {
-        const r = records[i];
-        const tr = document.createElement("tr");
-        const col3 = [r.code, r.pesa ? `<b>${r.pesa}</b>` : ""].filter(Boolean).join("<br>");
-        const col4 = [r.dim, r.bossard ? `Bos: ${r.bossard}` : "", r.qty].filter(Boolean).join(" | ");
-        tr.innerHTML = `<td>${i + 1}</td><td>${r.shelf}</td><td>${col3}</td><td class="sub">${col4 || "-"}</td>`;
-        tbodyEl.appendChild(tr);
+    // Переключение вкладок
+    function switchTab(tab) {
+      activeTab = tab;
+      document.getElementById("tabCatalogBtn").classList.toggle("active", tab === "catalog");
+      document.getElementById("tabInvBtn").classList.toggle("active", tab === "inventory");
+      document.getElementById("panel-catalog").classList.toggle("active", tab === "catalog");
+      document.getElementById("panel-inventory").classList.toggle("active", tab === "inventory");
+      shelfBox.style.opacity = tab === "inventory" ? "1" : "0.55";
+      btnOcr.style.display = (tab === "catalog" && stream) ? "inline-block" : "none";
+      renderAll();
+    }
+
+    // Поиск дополнений в справочнике норм и существующем каталоге
+    function enrichFields(item) {
+      const combined = `${item.name || ""} ${item.dim || ""} ${item.norm || ""} ${item.mat || ""} ${item.pesa || ""} ${item.bossard || ""}`;
+
+      // Ищем совпадение в уже сохранённом каталоге
+      const existing = catalog.find(c =>
+        (item.code && c.code === item.code) ||
+        (item.pesa && c.pesa && c.pesa === item.pesa) ||
+        (item.bossard && c.bossard && c.bossard === item.bossard)
+      );
+
+      if (existing) {
+        if (!item.name && existing.name) item.name = existing.name;
+        if (!item.dim && existing.dim) item.dim = existing.dim;
+        if (!item.norm && existing.norm) item.norm = existing.norm;
+        if (!item.mat && existing.mat) item.mat = existing.mat;
+        if (!item.pesa && existing.pesa) item.pesa = existing.pesa;
+        if (!item.bossard && existing.bossard) item.bossard = existing.bossard;
       }
-      const prefix = statusEl.textContent.split("|")[0].trim();
-      statusEl.innerHTML = `${prefix} | Zapisanych: <span id="count">${records.length}</span>`;
+
+      // Если название всё ещё пустое — пробуем подобрать по норме (DIN/ISO) или размеру (M6x...)
+      if (!item.name) {
+        for (const h of NORM_HINTS) {
+          if (h.re.test(combined)) {
+            item.name = h.name;
+            break;
+          }
+        }
+      }
+      if (!item.name && /\bM\d+\s*x\s*\d+/i.test(combined)) {
+        item.name = "Śruba / Wkręt";
+      }
+      if (!item.name && /\b(A2|A4|8\.8|10\.9)\b/i.test(combined)) {
+        item.name = "Element złączny";
+      }
+      return item;
     }
 
-    // Парсинг текста с этикетки Bossard
-    function parseBossardLabel(rawText) {
-      const text = (rawText || "").replace(/\r/g, "");
-      const lines = text.split("\n").map(l => l.trim()).filter(Boolean);
+    // Парсер этикетки Bossard (как на фото)
+    function parseLabelText(rawText) {
+      const lines = (rawText || "").replace(/\r/g, "").split("\n").map(l => l.trim()).filter(Boolean);
+      const full = lines.join(" | ");
 
-      // 1. Артикул PESA формата 9115-5000-000-547
-      const pesaMatch = text.match(/\b\d{4}-\d{4}-\d{3}-\d{3,4}\b/);
+      const pesaMatch = full.match(/\b\d{4}-\d{4}-\d{3}-\d{3,4}\b/);
       const pesa = pesaMatch ? pesaMatch[0] : "";
 
-      // 2. Длинный штрихкод (15-22 цифры, обычно начинается с 921865...)
-      const barcodeMatch = text.match(/\b92\d{14,20}\b/) || text.match(/\b\d{15,22}\b/);
-      const barcodeFromText = barcodeMatch ? barcodeMatch[0] : "";
+      const codeMatch = full.match(/\b92\d{14,20}\b/) || full.match(/\b\d{15,22}\b/);
+      const code = codeMatch ? codeMatch[0] : "";
 
-      // 3. Артикул Bossard (обычно 8 цифр, например 00733255 или 16112347, не начинающийся с 0008...)
-      const all8 = text.match(/\b\d{8}\b/g) || [];
-      const bossard = all8.find(x => !x.startsWith("0008")) || "";
+      const normMatch = full.match(/\b(?:DIN|ISO|PN-EN|PN)\s*[-]?\s*\d{2,5}(?:\s*[-/]\s*\d+)?\b/i);
+      const norm = normMatch ? normMatch[0].toUpperCase().replace(/\s+/g, " ") : "";
 
-      // 4. Количество (например 1000 szt, 500 szt)
-      const qtyMatch = text.match(/\b(\d+\s*szt\.?)\b/i);
+      const matMatch = full.match(/\b(?:A2|A4|8\.8|10\.9|12\.9)(?:\s*\d+)?\b/i);
+      const mat = matMatch ? matMatch[0].toUpperCase() : "";
+
+      const qtyMatch = full.match(/\b(\d+\s*szt\.?)\b/i);
       const qty = qtyMatch ? qtyMatch[1] : "";
 
-      // 5. Размер / норма (верхние строки до артикула PESA: B 4, DIN 137, M 6x20, ISO 4762 и т.д.)
-      const topLines = [];
-      for (const line of lines) {
-        if (pesa && line.includes(pesa)) break;
-        if (/PESA|BOSSARD|OBRĘCZARNIA|szt/i.test(line)) continue;
-        if (line.length >= 2 && line.length <= 28) topLines.push(line);
-        if (topLines.length >= 2) break;
-      }
-      const dim = topLines.join(" / ");
+      const batchMatch = full.match(/\bXL\d{3,8}\b/i);
+      const batch = batchMatch ? batchMatch[0].toUpperCase() : "";
 
-      return {
-        code: barcodeFromText,
-        pesa,
-        dim,
-        bossard,
-        qty,
-        raw: lines.join(" | ")
-      };
+      const all8 = full.match(/\b\d{8}\b/g) || [];
+      const bossard = all8.find(x => !x.startsWith("0008") && x !== code) || "";
+
+      // Размер типа A 6.4 (M6) или M 6x20
+      const dimMatch = full.match(/\b[A-Z]?\s*\d+(?:[.,]\d+)?\s*(?:\([^)]+\)|x\s*\d+(?:[.,]\d+)?)\b/i);
+      const dim = dimMatch ? dimMatch[0].trim() : "";
+
+      // Название (например "Podkładka powiększana")
+      let name = "";
+      for (const l of lines) {
+        if (/bossard|pesa|bydgoszcz|pml|szt/i.test(l)) continue;
+        if (pesa && l.includes(pesa)) continue;
+        if (norm && l.toUpperCase().includes(norm)) continue;
+        if (dim && l.includes(dim)) continue;
+        if (/^[A-Za-zÀ-žąćęłńóśźż\s-]{4,35}$/i.test(l) && !/^[A-Z0-9\s/.-]{1,8}$/.test(l)) {
+          name = l;
+          break;
+        }
+      }
+
+      return enrichFields({ code, pesa, name, dim, norm, mat, bossard, qty, batch });
     }
 
-    async function scanFullLabelOCR() {
-      if (!stream || ocrBusy) return;
-      if (!getValidShelf()) return;
+    function fillCatalogForm(data) {
+      if (data.code) document.getElementById("catBarcode").value = data.code;
+      if (data.pesa) document.getElementById("catPesa").value = data.pesa;
+      if (data.name) document.getElementById("catName").value = data.name;
+      if (data.dim) document.getElementById("catDim").value = data.dim;
+      if (data.norm) document.getElementById("catNorm").value = data.norm;
+      if (data.mat) document.getElementById("catMat").value = data.mat;
+      if (data.bossard) document.getElementById("catBossard").value = data.bossard;
+      if (data.qty) document.getElementById("catQty").value = data.qty;
+      if (data.batch) document.getElementById("catBatch").value = data.batch;
+    }
 
+    function readCatalogForm() {
+      const hintType = document.getElementById("catTypeHint").value;
+      const item = {
+        code: document.getElementById("catBarcode").value.trim(),
+        pesa: document.getElementById("catPesa").value.trim(),
+        name: document.getElementById("catName").value.trim() || hintType,
+        dim: document.getElementById("catDim").value.trim(),
+        norm: document.getElementById("catNorm").value.trim(),
+        mat: document.getElementById("catMat").value.trim(),
+        bossard: document.getElementById("catBossard").value.trim(),
+        qty: document.getElementById("catQty").value.trim(),
+        batch: document.getElementById("catBatch").value.trim()
+      };
+      return enrichFields(item);
+    }
+
+    function saveCatalogItem() {
+      if (!requireWorkshop()) return;
+      const item = readCatalogForm();
+      if (!item.code && !item.pesa && !item.name) {
+        setStatus("Wpisz lub zeskanuj przynajmniej kod kreskowy, indeks PESA lub nazwę.", true);
+        return;
+      }
+
+      const idx = catalog.findIndex(c =>
+        (item.code && c.code === item.code) ||
+        (!item.code && item.pesa && c.pesa === item.pesa)
+      );
+      if (idx >= 0) {
+        catalog[idx] = { ...catalog[idx], ...item };
+      } else {
+        catalog.push(item);
+      }
+      saveAll();
+      beep();
+      flashScreen();
+      renderAll();
+      setStatus(`Zapisano w katalogu: ${item.name || item.pesa || item.code}`);
+    }
+
+    function addInventoryScan(code) {
+      const shelf = requireShelf();
+      if (!shelf) return;
+      const clean = String(code || "").trim();
+      if (!clean) return;
+
+      const now = Date.now();
+      if (clean !== "0" && clean === lastScanCode && now - lastScanTime < 1200) return;
+      lastScanCode = clean;
+      lastScanTime = now;
+
+      const found = catalog.find(c => c.code === clean || c.pesa === clean);
+      inventory.push({
+        shelf,
+        code: clean,
+        name: found ? found.name : "",
+        pesa: found ? found.pesa : "",
+        dim: found ? found.dim : "",
+        matched: Boolean(found)
+      });
+      saveAll();
+      beep();
+      flashScreen();
+      renderAll();
+      setStatus(`Skan [${shelf}]: ${clean}${found ? " (" + (found.name || found.pesa) + ")" : ""}`);
+    }
+
+    async function scanWithOCR() {
+      if (!requireWorkshop() || !stream || ocrBusy) return;
       ocrBusy = true;
       btnOcr.disabled = true;
-      btnOcr.textContent = "⏳ Rozpoznawanie etykiety...";
-      setStatus("Analiza zdjęcia etykiety (OCR)...");
+      btnOcr.textContent = "⏳ OCR...";
+      setStatus("Rozpoznawanie etykiety...");
 
       try {
         const vw = videoEl.videoWidth || 1280;
         const vh = videoEl.videoHeight || 720;
-        // Вырезаем центральную область по рамке-прицелу
-        const sx = Math.floor(vw * 0.08);
-        const sy = Math.floor(vh * 0.12);
-        const sw = Math.floor(vw * 0.84);
+        const sx = Math.floor(vw * 0.06);
+        const sy = Math.floor(vh * 0.10);
+        const sw = Math.floor(vw * 0.88);
         const sh = Math.floor(vh * 0.76);
 
         canvasEl.width = sw;
         canvasEl.height = sh;
-        const ctx = canvasEl.getContext("2d");
-        ctx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, sw, sh);
+        canvasEl.getContext("2d").drawImage(videoEl, sx, sy, sw, sh, 0, 0, sw, sh);
 
-        // Параллельно пробуем прочитать штрихкод с этого же стоп-кадра
-        let detectedBarcode = "";
+        let barCode = "";
         if ("BarcodeDetector" in window) {
           try {
             const det = new window.BarcodeDetector({ formats: ["code_128", "code_39", "ean_13", "qr_code"] });
             const res = await det.detect(canvasEl);
-            if (res.length > 0 && res[0].rawValue) detectedBarcode = res[0].rawValue;
+            if (res.length > 0 && res[0].rawValue) barCode = res[0].rawValue;
           } catch (_) {}
         }
 
         const ocrRes = await Tesseract.recognize(canvasEl, "pol+eng");
-        const parsed = parseBossardLabel(ocrRes.data.text);
-        if (detectedBarcode) parsed.code = detectedBarcode;
+        const parsed = parseLabelText(ocrRes.data.text);
+        if (barCode) parsed.code = barCode;
 
-        if (!parsed.code && !parsed.pesa && !parsed.dim) {
-          setStatus("Nie udało się odczytać tekstu. Zbliż kamerę lub włącz latarkę.", true);
-        } else {
-          addRecord(parsed, true);
-        }
+        fillCatalogForm(parsed);
+        beep();
+        flashScreen();
+        setStatus(`Rozpoznano: ${parsed.name || "-"} | PESA: ${parsed.pesa || "-"} | Kod: ${parsed.code || "-"}`);
       } catch (err) {
         setStatus("Błąd OCR: " + err.message, true);
       } finally {
         ocrBusy = false;
         btnOcr.disabled = false;
-        btnOcr.textContent = "📷 Skanuj całą etykietę (OCR + Kod)";
+        btnOcr.textContent = "📷 Skanuj etykietę (OCR + Kod)";
       }
     }
 
     async function startCamera() {
+      if (!requireWorkshop()) return;
+      if (activeTab === "inventory" && !requireShelf()) return;
+
       stopCamera();
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: { ideal: "environment" },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 }
-          },
+          video: { facingMode: { ideal: "environment" } },
           audio: false
         });
         videoEl.srcObject = stream;
         camWrap.style.display = "block";
-        ocrRow.style.display = "flex";
+        if (activeTab === "catalog") btnOcr.style.display = "inline-block";
         await videoEl.play();
-        setStatus("Kamera aktywna. Skieruj na kod kreskowy lub kliknij OCR.");
+        setStatus("Kamera włączona.");
 
         if ("BarcodeDetector" in window) {
           const detector = new window.BarcodeDetector({
             formats: ["code_128", "code_39", "ean_13", "ean_8", "qr_code", "data_matrix"]
           });
-          const loopNative = async () => {
+          const loop = async () => {
             if (!stream) return;
             if (!ocrBusy) {
               try {
-                const barcodes = await detector.detect(videoEl);
-                if (barcodes.length > 0 && barcodes[0].rawValue) {
-                  addRecord({ code: barcodes[0].rawValue });
+                const res = await detector.detect(videoEl);
+                if (res.length > 0 && res[0].rawValue) {
+                  const val = res[0].rawValue;
+                  if (activeTab === "catalog") {
+                    document.getElementById("catBarcode").value = val;
+                    const found = catalog.find(c => c.code === val);
+                    if (found) fillCatalogForm(found);
+                    beep();
+                    setStatus("Odczytano kod do katalogu: " + val);
+                  } else {
+                    addInventoryScan(val);
+                  }
                 }
               } catch (_) {}
             }
-            rafId = requestAnimationFrame(loopNative);
+            rafId = requestAnimationFrame(loop);
           };
-          rafId = requestAnimationFrame(loopNative);
+          rafId = requestAnimationFrame(loop);
         } else if (window.ZXing) {
           zxingReader = new window.ZXing.BrowserMultiFormatReader();
           zxingReader.decodeFromVideoElement(videoEl, (result) => {
             if (!ocrBusy && result && result.getText()) {
-              addRecord({ code: result.getText() });
+              const val = result.getText();
+              if (activeTab === "catalog") {
+                document.getElementById("catBarcode").value = val;
+              } else {
+                addInventoryScan(val);
+              }
             }
           });
         }
@@ -375,12 +644,11 @@
         stream = null;
       }
       camWrap.style.display = "none";
-      ocrRow.style.display = "none";
+      btnOcr.style.display = "none";
       torchOn = false;
       btnTorch.classList.remove("btn-torch-on");
     }
 
-    // Исправленное включение фонарика для Android Chrome
     async function toggleTorch() {
       if (!stream) {
         setStatus("Najpierw włącz kamerę!", true);
@@ -389,87 +657,202 @@
       const track = stream.getVideoTracks()[0];
       if (!track) return;
 
-      const nextState = !torchOn;
+      const target = !torchOn;
       try {
-        await track.applyConstraints({ advanced: [{ torch: nextState }] });
-        torchOn = nextState;
+        await track.applyConstraints({ advanced: [{ torch: target }] });
+        torchOn = target;
         btnTorch.classList.toggle("btn-torch-on", torchOn);
         setStatus(torchOn ? "Latarka włączona." : "Latarka wyłączona.");
-      } catch (e1) {
+      } catch (_) {
         try {
-          await track.applyConstraints({ torch: nextState });
-          torchOn = nextState;
-          btnTorch.classList.toggle("btn-torch-on", torchOn);
-          setStatus(torchOn ? "Latarka włączona." : "Latarka wyłączona.");
-        } catch (e2) {
-          setStatus("Latarka niedostępna w tym trybie kamery (" + e2.message + ")", true);
+          if (typeof ImageCapture !== "undefined") {
+            const ic = new ImageCapture(track);
+            const caps = await ic.getPhotoCapabilities();
+            if (caps && caps.fillLightMode && caps.fillLightMode.includes("torch")) {
+              await ic.setOptions({ fillLightMode: target ? "torch" : "off" });
+              torchOn = target;
+              btnTorch.classList.toggle("btn-torch-on", torchOn);
+              setStatus(torchOn ? "Latarka włączona." : "Latarka wyłączona.");
+              return;
+            }
+          }
+          setStatus("Przeglądarka/telefon blokuje sterowanie latarką z WWW — użyj latarki w Androidzie.", true);
+        } catch (err) {
+          setStatus("Latarka niedostępna: " + err.message, true);
         }
       }
     }
 
-    function escCsv(val) {
-      const s = String(val || "").replace(/"/g, '""');
-      return s.includes(";") || s.includes("\n") ? `"${s}"` : s;
+    function esc(v) {
+      const s = String(v || "").replace(/"/g, '""');
+      return /[;\n"]/.test(s) ? `"${s}"` : s;
     }
 
-    function downloadCsv() {
-      const ws = (workshopEl.value.trim() || "wydzial").replace(/[^a-zA-Z0-9_-]+/g, "_");
-      const dateStr = new Date().toISOString().slice(0, 10);
-      const lines = ["Polka;Kod_Kreskowy;Indeks_PESA;Wymiar_Norma;Indeks_Bossard;Ilosc;Tekst_OCR"];
-      for (const r of records) {
-        lines.push([
-          escCsv(r.shelf),
-          escCsv(r.code),
-          escCsv(r.pesa),
-          escCsv(r.dim),
-          escCsv(r.bossard),
-          escCsv(r.qty),
-          escCsv(r.raw)
-        ].join(";"));
-      }
+    function downloadFile(filename, lines) {
       const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${ws}_${dateStr}.csv`;
+      a.download = filename;
       a.click();
       URL.revokeObjectURL(url);
     }
 
-    workshopEl.addEventListener("input", saveMeta);
+    function exportCatalogCsv() {
+      const ws = (requireWorkshop() || "katalog").replace(/[^a-zA-Z0-9_-]+/g, "_");
+      const lines = ["Kod_Kreskowy;Indeks_PESA;Nazwa;Wymiar;Norma;Material;Indeks_Bossard;Ilosc;Partia"];
+      for (const c of catalog) {
+        lines.push([c.code, c.pesa, c.name, c.dim, c.norm, c.mat, c.bossard, c.qty, c.batch].map(esc).join(";"));
+      }
+      downloadFile(`${ws}_katalog_${new Date().toISOString().slice(0, 10)}.csv`, lines);
+    }
+
+    function exportInventoryCsv() {
+      const ws = (requireWorkshop() || "wydzial").replace(/[^a-zA-Z0-9_-]+/g, "_");
+      const lines = ["Polka;Kod_Kreskowy;Indeks_PESA;Nazwa;Wymiar"];
+      for (const r of inventory) {
+        lines.push([r.shelf, r.code, r.pesa, r.name, r.dim].map(esc).join(";"));
+      }
+      downloadFile(`${ws}_inwentaryzacja_${new Date().toISOString().slice(0, 10)}.csv`, lines);
+    }
+
+    function importCsv(file) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = String(reader.result || "").replace(/^\uFEFF/, "");
+        const rows = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        let added = 0;
+        for (let i = 0; i < rows.length; i++) {
+          const parts = rows[i].split(";").map(p => p.replace(/^"|"$/g, "").trim());
+          if (i === 0 && /kod_kreskowy|indeks\s*pesa|lokalizacja/i.test(parts[0])) continue;
+          const item = enrichFields({
+            code: parts[0] || "",
+            pesa: parts[1] || "",
+            name: parts[2] || "",
+            dim: parts[3] || "",
+            norm: parts[4] || "",
+            mat: parts[5] || "",
+            bossard: parts[6] || "",
+            qty: parts[7] || "",
+            batch: parts[8] || ""
+          });
+          if (item.code || item.pesa || item.name) {
+            catalog.push(item);
+            added++;
+          }
+        }
+        saveAll();
+        renderAll();
+        setStatus(`Zaimportowano do katalogu: ${added} pozycji.`);
+      };
+      reader.readAsText(file, "utf-8");
+    }
+
+    function renderAll() {
+      document.getElementById("catCount").textContent = catalog.length;
+      const catTbody = document.getElementById("catTbody");
+      catTbody.innerHTML = "";
+      for (let i = catalog.length - 1; i >= 0; i--) {
+        const c = catalog[i];
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${c.code || "-"}</td>
+          <td><b>${c.pesa || "-"}</b></td>
+          <td>${c.name || "-"}</td>
+          <td>${[c.dim, c.norm, c.mat].filter(Boolean).join(" / ") || "-"}</td>
+          <td>${[c.bossard, c.qty].filter(Boolean).join(" | ") || "-"}</td>
+        `;
+        catTbody.appendChild(tr);
+      }
+
+      const uniqueShelves = new Set(inventory.map(r => r.shelf));
+      const emptyCount = inventory.filter(r => r.code === "0").length;
+      const matchedCount = inventory.filter(r => r.matched).length;
+
+      document.getElementById("kpiTotal").textContent = inventory.length;
+      document.getElementById("kpiShelves").textContent = uniqueShelves.size;
+      document.getElementById("kpiEmpty").textContent = emptyCount;
+      document.getElementById("kpiMatched").textContent = matchedCount;
+
+      const invTbody = document.getElementById("invTbody");
+      invTbody.innerHTML = "";
+      for (let i = inventory.length - 1; i >= 0; i--) {
+        const r = inventory[i];
+        const tr = document.createElement("tr");
+        const info = [r.name, r.pesa, r.dim].filter(Boolean).join(" • ") || "-";
+        const badge = r.code === "0"
+          ? `<span class="badge-miss">Pusta</span>`
+          : (r.matched ? `<span class="badge-ok">W katalogu</span>` : `<span class="badge-miss">Nowy kod</span>`);
+        tr.innerHTML = `<td>${i + 1}</td><td>${r.shelf}</td><td>${r.code}</td><td>${info}</td><td>${badge}</td>`;
+        invTbody.appendChild(tr);
+      }
+    }
+
+    workshopEl.addEventListener("input", () => {
+      workshopEl.classList.remove("invalid");
+      saveAll();
+    });
     shelfEl.addEventListener("input", () => {
       shelfEl.classList.remove("invalid");
-      saveMeta();
+      saveAll();
     });
 
+    document.getElementById("tabCatalogBtn").addEventListener("click", () => switchTab("catalog"));
+    document.getElementById("tabInvBtn").addEventListener("click", () => switchTab("inventory"));
     document.getElementById("btnStart").addEventListener("click", startCamera);
     document.getElementById("btnStop").addEventListener("click", stopCamera);
-    document.getElementById("btnTorch").addEventListener("click", toggleTorch);
-    btnOcr.addEventListener("click", scanFullLabelOCR);
-    document.getElementById("btnEmpty").addEventListener("click", () => addRecord({ code: "0" }, true));
+    btnTorch.addEventListener("click", toggleTorch);
+    btnOcr.addEventListener("click", scanWithOCR);
+
+    document.getElementById("btnSaveCatalog").addEventListener("click", saveCatalogItem);
+    document.getElementById("btnEnrichFromDb").addEventListener("click", () => {
+      const updated = enrichFields(readCatalogForm());
+      fillCatalogForm(updated);
+      setStatus("Uzupełniono dane z norm i katalogu.");
+    });
+    document.getElementById("btnClearForm").addEventListener("click", () => {
+      ["catBarcode", "catPesa", "catName", "catDim", "catNorm", "catMat", "catBossard", "catQty", "catBatch"].forEach(id => {
+        document.getElementById(id).value = "";
+      });
+      document.getElementById("catTypeHint").value = "";
+    });
+
+    document.getElementById("btnExportCatalogCsv").addEventListener("click", exportCatalogCsv);
+    document.getElementById("btnImportCsvTrigger").addEventListener("click", () => document.getElementById("csvFileInput").click());
+    document.getElementById("csvFileInput").addEventListener("change", (e) => {
+      if (e.target.files && e.target.files[0]) importCsv(e.target.files[0]);
+    });
+    document.getElementById("btnClearCatalog").addEventListener("click", () => {
+      if (confirm("Wyczyścić cały katalog?")) {
+        catalog = [];
+        saveAll();
+        renderAll();
+      }
+    });
+
+    document.getElementById("btnEmpty").addEventListener("click", () => addInventoryScan("0"));
     document.getElementById("btnAddManual").addEventListener("click", () => {
       const inp = document.getElementById("manualCode");
-      if (inp.value.trim() && addRecord({ code: inp.value }, true)) {
+      if (inp.value.trim()) {
+        addInventoryScan(inp.value.trim());
         inp.value = "";
       }
     });
-    document.getElementById("btnCsv").addEventListener("click", downloadCsv);
+    document.getElementById("btnExportInvCsv").addEventListener("click", exportInventoryCsv);
     document.getElementById("btnUndo").addEventListener("click", () => {
-      records.pop();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
-      render();
-      setStatus("Usunięto ostatni wpis.");
+      inventory.pop();
+      saveAll();
+      renderAll();
     });
-    document.getElementById("btnClear").addEventListener("click", () => {
-      if (confirm("Usunąć wszystkie zapisane rekordy?")) {
-        records = [];
-        localStorage.setItem(STORAGE_KEY, "[]");
-        render();
-        setStatus("Lista wyczyszczona.");
+    document.getElementById("btnClearInv").addEventListener("click", () => {
+      if (confirm("Wyczyścić wszystkie skany inwentaryzacji?")) {
+        inventory = [];
+        saveAll();
+        renderAll();
       }
     });
 
-    render();
+    switchTab("catalog");
   </script>
 </body>
 </html>
